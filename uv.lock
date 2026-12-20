@@ -370,7 +370,7 @@ wheels = [
 ]
 
 [[package]]
-name = "paper-map"
+name = "paper-lib"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

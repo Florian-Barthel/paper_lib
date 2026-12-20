@@ -226,7 +226,7 @@ def _merge_copy(src: Path, dst: Path) -> int:
 
 
 def cloud_suggestions() -> list[dict]:
-    """Cloud folders found on this computer, each with a "Paper Map" folder inside as the suggestion."""
+    """Cloud folders found on this computer, each with a "Paper Lib" folder inside as the suggestion."""
     home = Path.home()
     found: list[tuple[str, Path]] = []
     for var, label in (("OneDriveConsumer", "OneDrive"), ("OneDriveCommercial", None), ("OneDrive", "OneDrive")):
@@ -245,7 +245,7 @@ def cloud_suggestions() -> list[dict]:
         try:
             if p.is_dir() and str(p).lower() not in seen:
                 seen.add(str(p).lower())
-                out.append({"name": label, "path": str(p / "Paper Map")})
+                out.append({"name": label, "path": str(p / "Paper Lib")})
         except OSError:
             pass
     return out
@@ -259,7 +259,7 @@ def browse_folder(initial: str | None = None) -> str | None:
     tk.withdraw()
     tk.attributes("-topmost", True)
     try:
-        path = filedialog.askdirectory(parent=tk, title="Choose the Paper Map library folder",
+        path = filedialog.askdirectory(parent=tk, title="Choose the Paper Lib library folder",
                                        initialdir=initial or str(Path.home()), mustexist=False)
     finally:
         tk.destroy()

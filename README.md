@@ -174,7 +174,7 @@ highlights that folder's papers. For this, each paper's reference list is kept i
 
 The library folder is chosen under **Settings** (the gear): type a path, **Browse…** for a folder dialog, or pick one
 of the cloud folders found on this computer (OneDrive, iCloud Drive, Dropbox, Google Drive; the app suggests a
-`Paper Map` folder inside). With **Copy the papers of the current library** on, the current library is copied there
+`Paper Lib` folder inside). With **Copy the papers of the current library** on, the current library is copied there
 (files already in the new folder are kept, so libraries of two computers merge). Until you choose one, the library
 is in `.cache/library`, on this computer only. To work on another computer, point the app there to the same cloud
 folder: the papers, notes and reviews are there, and so is everything known about the cited papers (lookups,

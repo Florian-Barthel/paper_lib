@@ -26,7 +26,7 @@ CACHE_DIR = Path(os.environ.get("PAPER_MAP_CACHE", Path(__file__).resolve().pare
 THUMB_DIR = CACHE_DIR / "thumbs"
 THUMB_DIR.mkdir(parents=True, exist_ok=True)
 
-UA = "paper-map/0.1 (local research tool)"
+UA = "paper-lib/0.1 (local research tool)"
 S2_KEY = os.environ.get("S2_API_KEY")
 OPENALEX_KEY = os.environ.get("OPENALEX_API_KEY")  # optional; without it OpenAlex has a small daily budget
 S2_FIELDS = "title,year,venue,publicationVenue,authors,externalIds,openAccessPdf,url,citationCount,abstract"
@@ -91,7 +91,7 @@ def http_get(url: str, *, params=None, headers=None, retries: int = 3,
                 wait = 0.0
             if wait > 20:
                 _host_paused[host] = time.monotonic() + min(wait, 3600)
-                print(f"[paper-map] {host} is rate limiting us; skipping it for {min(wait, 3600) / 60:.0f} min")
+                print(f"[paper-lib] {host} is rate limiting us; skipping it for {min(wait, 3600) / 60:.0f} min")
                 return None
             time.sleep(wait or 2.0 * (attempt + 1) ** 2)
             continue

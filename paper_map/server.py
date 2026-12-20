@@ -24,7 +24,7 @@ from .html_teaser import teaser_from_html
 from .teaser import extract_teaser
 
 STATIC = Path(__file__).resolve().parent / "static"
-app = FastAPI(title="Paper Map")
+app = FastAPI(title="Paper Lib")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.mount("/thumbs", StaticFiles(directory=resolver.THUMB_DIR), name="thumbs")
 
