@@ -1,4 +1,4 @@
-# Paper Map
+# Paper Lib
 
 Drop a research paper PDF (CVPR, ICCV, ECCV, NeurIPS, ICLR, ICML, arXiv, …) and read it with a small card for every
 work it cites in the margin, next to the line that cites it. Each card shows the cited paper's **teaser image
@@ -252,7 +252,7 @@ retried after a day. Delete the `.cache` folder to start fresh (your library sta
 No keys are needed. Lookups go to Semantic Scholar first, then OpenAlex, then the Hugging Face paper search
 (about 50 searches per 5 minutes), then the arXiv API. Without keys,
 Semantic Scholar often throttles requests and OpenAlex has a small shared daily budget per IP address. When a
-service throttles, Paper Map skips it for a while and continues with the next one; references it couldn't look
+service throttles, Paper Lib skips it for a while and continues with the next one; references it couldn't look
 up are tried again an hour later, and ones that weren't found anywhere a day later. A paper with 50–100 references
 takes about 1–3 minutes the first time, and cards fill in as they resolve. References that are already in the cache
 show up at once. Lookups for the paper you opened most recently go first, and a paper whose tab you
