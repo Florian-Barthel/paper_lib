@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paper Map</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header id="topbar">
+    <button id="btn-library" class="btn" title="All your saved papers">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 4h3v16H4zM9 4h3v16H9zM14.2 4.6l2.9-.8 4.2 15.5-2.9.8z" fill="currentColor"/></svg>
+      Library</button>
+    <button id="btn-to-paper" class="btn" hidden>← Back to <span id="to-paper-title">paper</span></button>
+    <!-- right after the Library button, so the view switch stays in the same place in every view -->
+      <div class="seg" id="viewmode" hidden title="The paper, your notes on it, or your review">
+        <button data-v="reader" class="on" title="The paper, with the cited papers and your notes in the margin">Reader</button>
+        <button data-v="notes" title="All your notes on this paper">Notes</button>
+        <button data-v="review" title="Write the official review, with your notes at hand">Review</button>
+      </div>
+    <button id="btn-back" class="btn" hidden>← Back</button>
+    <div id="paper-info" hidden>
+      <div id="paper-title"></div>
+      <div id="progress">
+        <div id="progress-bar"><div id="progress-fill"></div></div>
+        <span id="progress-text"></span>
+      </div>
+    </div>
+    <div id="controls" hidden>
+      <button id="btn-save-paper" class="btn" hidden title="Save this paper to your library">+ Add to library</button>
+      <button id="btn-reading" class="btn" title="Put this paper on your reading list">Reading list</button>
+      <button id="btn-cited-by" class="btn" title="Which papers cite this paper: those in your library, and all citing papers (Semantic Scholar)">Cited by</button>
+      <label class="check reader-only" title="Show the cards of cited papers in the margins"><input type="checkbox" id="opt-cards" checked> Cards</label>
+      <label class="check reader-only" title="Show your notes in the margins (select text to add one)"><input type="checkbox" id="opt-notes" checked> Notes</label>
+    </div>
+    <div id="global-actions">
+      <button id="btn-settings" class="btn icon" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.4 4.6.1-1.1-.1-1.1 2-1.6-2-3.4-2.4.9a8 8 0 0 0-1.9-1.1L15.8 3h-3.9l-.4 2.6a8 8 0 0 0-1.9 1.1l-2.4-.9-2 3.4 2 1.6-.1 1.1.1 1.1-2 1.6 2 3.4 2.4-.9c.6.5 1.2.8 1.9 1.1l.4 2.6h3.9l.4-2.6a8 8 0 0 0 1.9-1.1l2.4.9 2-3.4z" fill="currentColor" opacity=".85"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="reader" hidden>
+    <div id="reader-doc"></div>
+  </main>
+  <main id="notes-page" hidden>
+    <div class="np-head">
+      <h2>Notes</h2>
+      <span id="np-count"></span>
+      <div class="seg" id="np-group" title="Group the notes by the section they are in, or by their color's category">
+        <button data-v="section" class="on">By section</button>
+        <button data-v="category">By category</button>
+      </div>
+      <label class="check np-toggle" title="Write the line of the paper in front of each note"><input type="checkbox" id="np-lines"> Line numbers</label>
+    </div>
+    <div id="np-cats"></div>
+    <div id="notes-wrap"></div>
+  </main>
+  <main id="library-page" class="page" hidden>
+    <div class="lib-wrap">
+      <div class="lib-head">
+        <h2>Library</h2>
+        <span id="lib-count"></span>
+        <div class="seg" id="lib-view" title="Show the papers as a list, a grid or a citation map">
+          <button data-v="list">List</button>
+          <button data-v="grid">Grid</button>
+          <button data-v="map" title="Papers on a map, pulled together by how often they cite each other">Map</button>
+        </div>
+        <div class="seg" id="lib-size" title="Card size">
+          <button data-v="l" title="Large: preview, conference, title, authors, supplementary, notes and review">Large</button>
+          <button data-v="s" title="Small: preview, conference and title">Small</button>
+        </div>
+        <button id="lib-reading" class="btn" title="Show only the papers on your reading list">Reading list</button>
+        <button id="lib-new-folder" class="btn">New folder</button>
+        <button id="lib-add" class="btn primary">Add paper</button>
+      </div>
+      <div class="lib-where">Saved in <code id="lib-root"></code> <button id="lib-change" class="linkbtn">Change…</button></div>
+      <div id="lib-body"></div>
+      <input type="file" id="lib-supp-file" accept="application/pdf,.pdf" hidden>
+    </div>
+  </main>
+  <main id="settings-page" class="page" hidden>
+    <div class="st-wrap">
+      <h2>Settings</h2>
+      <section class="st-card">
+        <h3>Library folder</h3>
+        <p>Every paper you add (a PDF, an arXiv ID or a link) is saved in this folder, with your notes, your review
+          and the teasers, abstracts and lookups of the papers it cites. Choose a folder inside OneDrive, iCloud Drive,
+          Dropbox or Google Drive and point the app on another computer to the same folder to continue there.</p>
+        <div class="st-row">
+          <input id="st-dir" spellcheck="false">
+          <button id="st-browse" class="btn">Browse…</button>
+        </div>
+        <div id="st-suggest"></div>
+        <label class="st-check"><input type="checkbox" id="st-copy" checked> Copy the papers of the current library
+          (<span id="st-papers"></span>) to the new folder</label>
+        <div class="st-row">
+          <button id="st-save" class="btn primary">Use this folder</button>
+          <span id="st-status"></span>
+        </div>
+        <p class="st-current">Now: <code id="st-current"></code></p>
+      </section>
+      <section class="st-card">
+        <h3>Reader</h3>
+        <div class="st-row">
+          <span class="st-field">Card columns per margin</span>
+          <div class="seg" id="st-cols">
+            <button data-v="1">1</button>
+            <button data-v="2">2</button>
+            <button data-v="3">3</button>
+          </div>
+        </div>
+        <p>More columns keep cards closer to the line that cites them; fewer leave more room for the page. A narrow
+          window scrolls sideways rather than squeezing the page. Saved in this browser.</p>
+      </section>
+    </div>
+  </main>
+  <main id="review-page" hidden>
+    <div class="rv-wrap">
+      <div class="rv-form">
+        <div class="rv-head">
+          <h2>Review</h2>
+          <span id="rv-form-name"></span>
+          <span id="rv-saved"></span>
+          <button id="rv-copy-all" class="btn" title="Copy all answers, with their questions">Copy all</button>
+        </div>
+        <div id="rv-fields"></div>
+      </div>
+      <aside class="rv-notes">
+        <div class="rv-notes-head">
+          <h3>Notes</h3>
+          <label class="check" title="Start each bullet with the line of the paper (L127)"><input type="checkbox" id="rv-lines" checked> Line numbers</label>
+        </div>
+        <p class="rv-hint">Drag a note into a text field to add it as a bullet point.</p>
+        <div id="rv-notes-list"></div>
+      </aside>
+    </div>
+  </main>
+
+  <section id="empty">
+    <div class="drop-card">
+      <button id="btn-close-start" class="drop-close" title="Back to the map (Esc)" aria-label="Close" hidden>×</button>
+      <svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true">
+        <path d="M12 4h17l11 11v27a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="2.5"/>
+        <path d="M29 4v11h11" fill="none" stroke="currentColor" stroke-width="2.5"/>
+        <path d="M24 34V21m-6 6 6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <h1>Drop a research paper here</h1>
+      <p>PDF from CVPR, ICCV, ECCV, NeurIPS, ICLR, ICML, arXiv… Read it with a card for every cited work in the margin, and take notes as you go.</p>
+      <div class="row">
+        <button id="btn-pick" class="btn primary">Choose PDF…</button>
+        <span class="or">or</span>
+        <form id="url-form">
+          <input id="url-input" placeholder="arXiv ID or PDF link, e.g. 2304.02643">
+          <button class="btn" type="submit">Load</button>
+        </form>
+      </div>
+      <div id="empty-error" class="error" hidden></div>
+    </div>
+  </section>
+
+  <div id="dropzone" hidden><div id="dropzone-text">Drop PDFs to add them to the library</div></div>
+  <input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>
+
+  <div id="toast" hidden></div>
+  <div id="zoom-ui" hidden>
+    <button id="zoom-out" title="Zoom out">−</button>
+    <span id="zoom-level">100%</span>
+    <button id="zoom-in" title="Zoom in">+</button>
+  </div>
+
+  <aside id="panel" aria-hidden="true">
+    <button id="panel-close" title="Close (Esc)">×</button>
+    <div id="panel-body"></div>
+  </aside>
+
+  <!-- after #panel: moves left when the panel is open -->
+  <div id="note-palette" hidden></div>
+  <div id="tooltip" hidden></div>
+  <script src="/static/reader.js"></script>
+  <script src="/static/review.js"></script>
+  <script src="/static/library.js"></script>
+  <script src="/static/libmap.js"></script>
+  <script src="/static/citedby.js"></script>
+  <script src="/static/reading.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

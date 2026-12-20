@@ -1,0 +1,533 @@
+"use strict";
+
+// ------------------------------------------------------------------ constants
+const CW = 148, CH = 132;   // paper card size (the reader shows them small, see .r-card.small)
+const VENUE_COLORS = {
+  CVPR: "#2f6fdf", ICCV: "#0f9d9a", ECCV: "#2f9e44", NeurIPS: "#7048e8", ICLR: "#e8590c",
+  ICML: "#d6336c", TPAMI: "#8d5524", IJCV: "#a0522d", TOG: "#c2255c", SIGGRAPH: "#e64980",
+  "SIGGRAPH Asia": "#f06595", "3DV": "#1098ad", WACV: "#4c6ef5", BMVC: "#5c7cfa", AAAI: "#f08c00",
+  IJCAI: "#e67700", ACL: "#9c36b5", EMNLP: "#ae3ec9", NAACL: "#be4bdb", TMLR: "#f76707", JMLR: "#d9480f",
+  CoRL: "#37b24d", RSS: "#40c057", ICRA: "#2b8a3e", IROS: "#5c940d", TIP: "#495057", Nature: "#c92a2a",
+  Science: "#e03131", arXiv: "#868e96",
+};
+const OTHER_COLOR = "#6b7385";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const state = {
+  jobId: null, version: 0, status: null, paper: null,
+  sections: [], citations: [], refs: new Map(),
+  paragraphs: new Map(), abstracts: new Map(),
+  // reader | notes | review: this tab's own view (kept over a reload); a new tab starts with the last view used anywhere
+  mode: (() => { try { return sessionStorage.getItem("paper-map-mode") || localStorage.getItem("paper-map-mode") || "reader"; } catch { return "reader"; } })(),
+  selected: null, pollTimer: null,
+  trail: [],              // papers you came from (cited papers opened from a card): {jobId, title, scroll, mode}
+  restoreScroll: null,    // reader scroll position to restore once a paper is shown again
+  opening: null,
+};
+
+// ------------------------------------------------------------------ upload / jobs
+// Adding a paper (start card, or a PDF dropped anywhere) puts it into the library without opening it.
+async function startUpload(file) {
+  if (!file) return;
+  if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") {
+    showEmptyError("Please drop a PDF file."); return;
+  }
+  if (await addToLibrary([file])) afterAdding();
+}
+
+async function startFromUrl(url) {
+  showEmptyError("");
+  toast(`Downloading ${url}…`);
+  try {
+    const r = await fetch("/api/jobs/url", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+  } catch (e) {
+    toast("");
+    showEmptyError(e.message);
+    return;
+  }
+  toast("Added to the library.", 2500);
+  libraryChanged();
+  afterAdding();
+}
+
+// the start card closes; with no paper open, the library shows where the new paper is
+function afterAdding() {
+  $("#url-input").value = "";
+  if (!state.jobId && LIB.page !== "library") { goPage("library"); return; }
+  closeStart();
+}
+
+function showEmptyError(msg) {
+  const el = $("#empty-error");
+  el.textContent = msg; el.hidden = !msg;
+}
+
+// "Add paper" (library): the start card (PDF or arXiv ID / link) over the current page, which stays until the
+// paper is added. Esc, × or a click outside the card closes it again.
+function openStart() {
+  const overMap = !!state.paper || !!LIB.page;      // over the paper or the library page
+  $("#empty").classList.toggle("overlay", overMap);
+  $("#btn-close-start").hidden = !overMap;
+  showEmptyError("");
+  $("#empty").hidden = false;
+  $("#url-input").value = "";
+  $("#url-input").focus();
+}
+
+function closeStart() {
+  if (!state.paper && !LIB.page) return;
+  $("#empty").hidden = true;
+  $("#empty").classList.remove("overlay");
+}
+
+function resetPaper() {
+  clearTimeout(state.pollTimer);
+  Object.assign(state, { jobId: null, version: 0, status: null, paper: null, sections: [], citations: [], refs: new Map(), selected: null, abstracts: new Map() });
+  $("#reader-doc").innerHTML = ""; READER.built = null; READER.items = [];
+  $("#empty").classList.remove("overlay"); $("#btn-close-start").hidden = true;
+  closePanel();
+  $("#controls").hidden = true; $("#viewmode").hidden = true; $("#btn-save-paper").hidden = true; $("#zoom-ui").hidden = true; $("#note-palette").hidden = true;
+  showEmptyError("");
+}
+
+// ------------------------------------------------------------------ reading cited papers
+// A cited paper opens in the reader (its PDF is fetched by the server); the trail remembers where you
+// came from, for the Back button and the browser's back button.
+function rememberHere() {
+  if (state.jobId && state.paper)
+    state.trail.push({ jobId: state.jobId, title: state.paper.title || "", scroll: $("#reader").scrollTop, mode: state.mode });
+}
+
+async function openPaper(idx) {
+  const r = state.refs.get(idx);
+  if (!r || state.opening != null) return;
+  const jobId = state.jobId;
+  state.opening = idx;
+  document.querySelectorAll(`.card[data-ref="${idx}"]`).forEach((c) => c.classList.add("opening"));
+  toast(`Opening “${r.display.title || r.parsed.raw}”…`);
+  try {
+    const res = await fetch(`/api/jobs/${jobId}/refs/${idx}/open`, { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || res.statusText);
+    if (jobId !== state.jobId) return;           // another paper was opened meanwhile
+    toast("");
+    rememberHere();
+    if (state.mode === "notes") state.mode = "reader";
+    goToJob(data.id, r.display.title || "");
+  } catch (e) {
+    toast(e.message, 4000);
+  } finally {
+    state.opening = null;
+    document.querySelectorAll(".card.opening").forEach((c) => c.classList.remove("opening"));
+  }
+}
+
+function goToJob(id, title) {
+  resetPaper();
+  $("#empty").hidden = true;
+  $("#paper-info").hidden = false;
+  $("#paper-title").textContent = title;
+  location.hash = "job=" + id;
+  loadJob(id);
+}
+
+function goBack() {
+  const prev = state.trail.pop();
+  if (!prev) return;
+  state.mode = prev.mode;
+  state.restoreScroll = prev.scroll;
+  goToJob(prev.jobId, prev.title);
+}
+
+function updateBack() {
+  const prev = state.trail.at(-1);
+  $("#btn-back").hidden = !prev;
+  if (prev) $("#btn-back").title = "Back to " + (prev.title || "the previous paper");
+}
+
+let toastTimer = null;
+function toast(msg, ms = 0) {
+  clearTimeout(toastTimer);
+  $("#toast").textContent = msg;
+  $("#toast").hidden = !msg;
+  if (msg && ms) toastTimer = setTimeout(() => { $("#toast").hidden = true; }, ms);
+}
+
+async function loadJob(id) {
+  updateBack();
+  state.jobId = id;
+  setProgress("Parsing PDF…", 0);
+  poll();
+}
+
+async function poll() {
+  const id = state.jobId;
+  if (!id) return;
+  let data;
+  try {
+    const res = await fetch(`/api/jobs/${id}?since=${state.paper ? state.version : 0}`);
+    data = await res.json();
+    if (!res.ok) throw new Error(data.detail || res.statusText);
+  } catch (e) {
+    if (id !== state.jobId) return;
+    $("#empty").hidden = false; $("#paper-info").hidden = true;
+    showEmptyError(e.message);
+    return;
+  }
+  if (id !== state.jobId) return;
+  state.status = data.status;
+  if (data.status === "error") {
+    $("#empty").hidden = false; $("#paper-info").hidden = true;
+    showEmptyError(data.error || "Processing failed.");
+    return;
+  }
+  if (data.status !== "parsing" && !state.paper && data.paper) {
+    state.paper = data.paper;
+    state.sections = data.sections;
+    state.citations = data.citations;
+    state.paragraphs = new Map((data.paragraphs || []).map((p) => [p.id, p]));
+    for (const r of data.refs) state.refs.set(r.idx, r);
+    state.version = data.version;
+    $("#paper-title").textContent = data.paper.title;
+    $("#paper-title").title = data.paper.title + (data.paper.method === "text" ? "  (no hyperlinks found: citations matched from text)" : "");
+    $("#controls").hidden = false; $("#viewmode").hidden = false; $("#zoom-ui").hidden = false;
+    checkPaperSaved();
+    checkPaperReading();
+    setMode(state.mode);
+    if (state.restoreScroll != null && readerOn()) $("#reader").scrollTop = state.restoreScroll;
+    state.restoreScroll = null;
+  } else if (state.paper && data.refs) {
+    state.version = data.version;
+    if (data.paper) paperChanged(data.paper);
+    const changed = [];
+    for (const r of data.refs) { state.refs.set(r.idx, r); changed.push(r); }
+    changed.forEach(updateCards);
+    if (state.selected != null && changed.some((r) => r.idx === state.selected)) openPanel(state.selected, true);
+  }
+  const { done, total } = data.progress;
+  if (data.status === "parsing") setProgress("Parsing PDF…", 0);
+  else if (data.status === "resolving") setProgress(`Fetching cited papers ${done}/${total}`, total ? done / total : 0);
+  else {
+    const a = data.abstracts || { done: 0, total: 0 };
+    const abs = a.done < a.total ? ` · abstracts ${a.done}/${a.total}` : "";
+    setProgress(`${total} references · ${countThumbs()} teasers${abs}`, abs ? a.done / a.total : 1, !abs);
+  }
+  // keep polling while abstracts are still being fetched in the background
+  if (data.status !== "done" || data.busy) state.pollTimer = setTimeout(poll, data.status === "parsing" ? 500 : 1000);
+}
+
+function countThumbs() { let n = 0; for (const r of state.refs.values()) if (r.thumb) n++; return n; }
+
+function setProgress(text, frac, done = false) {
+  $("#progress-text").textContent = text;
+  $("#progress-fill").style.width = `${Math.round(frac * 100)}%`;
+  $("#progress").classList.toggle("done", done);
+}
+
+// ------------------------------------------------------------------ cards
+function venueColor(v) { return VENUE_COLORS[v] || OTHER_COLOR; }
+
+function fillCard(c, r) {
+  const d = r.display;
+  const pending = r.status !== "done" && r.status !== "error";
+  const thumb = r.thumb
+    ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" draggable="false">`
+    : `<div class="ph">${pending ? "Looking for teaser…" : "No preview"}</div>`;
+  c.innerHTML = `
+    <div class="thumb">${thumb}${pending ? '<span class="spin"></span>' : ""}</div>
+    <div class="meta">
+      <div class="title">${esc(d.title || r.parsed.raw)}</div>
+      <div class="sub">
+        ${d.venue ? `<span class="venue" style="background:${venueColor(d.venue)}">${esc(d.venue)}</span>` : `<span class="venue none">—</span>`}
+        <span class="year">${esc(d.year || "")}</span>
+        <span class="label">[${esc(r.label)}]</span>
+      </div>
+    </div>`;
+}
+
+function updateCards(r) {
+  document.querySelectorAll(`.card[data-ref="${r.idx}"]`).forEach((c) => fillCard(c, r));
+}
+
+// ------------------------------------------------------------------ zoom buttons (reader)
+function setupZoomButtons() {
+  $("#zoom-in").onclick = () => readerZoomAt(1.25);
+  $("#zoom-out").onclick = () => readerZoomAt(0.8);
+  $("#zoom-level").onclick = () => readerZoomTo(1);
+}
+
+let hoverRef = null;
+function hover(e) {
+  const card = e && e.target.closest ? e.target.closest(".card") : null;
+  const idx = card ? +card.dataset.ref : null;
+  const tt = $("#tooltip");
+  if (card) {
+    const r = state.refs.get(idx);
+    const d = r.display;
+    tt.innerHTML = `<div>${esc(d.title)}</div><div class="tt-sub">${esc((d.authors && d.authors.length ? d.authors.slice(0, 4).join(", ") + (d.authors.length > 4 ? " et al." : "") : d.first_author) || "")}${d.venue_full ? " · " + esc(d.venue_full) : ""}</div>`;
+    tt.hidden = false;
+    const x = Math.min(e.clientX + 14, innerWidth - 340), y = e.clientY + 16;
+    tt.style.left = x + "px"; tt.style.top = (y + 90 > innerHeight ? e.clientY - 70 : y) + "px";
+  } else tt.hidden = true;
+  if (idx === hoverRef) return;
+  hoverRef = idx;
+  document.querySelectorAll(".card.hl").forEach((c) => c.classList.remove("hl"));
+  if (idx != null) {
+    const all = document.querySelectorAll(`.card[data-ref="${idx}"]`);
+    if (all.length > 1) all.forEach((c) => c.classList.add("hl"));
+  }
+}
+
+// ------------------------------------------------------------------ side panel
+function openPanel(idx, keepScroll = false) {
+  const r = state.refs.get(idx);
+  if (!r) return;
+  state.selected = idx;
+  document.querySelectorAll(".card.selected").forEach((c) => c.classList.remove("selected"));
+  document.querySelectorAll(`.card[data-ref="${idx}"]`).forEach((c) => c.classList.add("selected"));
+  const d = r.display;
+  const secs = new Map(state.sections.map((s) => [s.id, s]));
+  const cites = state.citations.filter((c) => c.ref === idx);
+  const marker = highlighter(r);
+  const ctxHtml = cites.length ? cites.map((c) => {
+    const s = secs.get(c.section);
+    const where = s ? `${s.num ? s.num + " " : ""}${s.title}` : "Before first section";
+    return `<div class="ctx"><div class="where" data-sec="${esc(c.section ?? "")}">${esc(where)}</div><div class="txt">${marker(c.context || "")}</div></div>`;
+  }).join("") : `<div class="p-note">Not cited in the body text (bibliography only, or the citation could not be matched).</div>`;
+  const authors = d.authors && d.authors.length ? d.authors.join(", ") : (r.parsed.authors || "");
+  const status = { pending: "Waiting…", resolving: "Looking up metadata…", downloading: "Downloading PDF for teaser…" }[r.status];
+  $("#panel-body").innerHTML = `
+    <h2 class="p-title">${esc(d.title)}</h2>
+    <div class="p-authors">${esc(authors)}</div>
+    <div class="p-thumb">${r.thumb ? `<img src="${esc(r.thumb)}" alt="">` : `<div class="p-note" style="padding:14px">${status ? esc(status) : "No teaser image found (no open-access PDF located)."}</div>`}</div>
+    <div class="p-h">Abstract</div>
+    <div class="p-abstract" id="p-abstract">${abstractHtml(idx)}</div>
+    <div class="p-meta">
+      ${d.venue ? `<span class="venue" style="background:${venueColor(d.venue)};max-width:none">${esc(d.venue)}</span>` : ""}
+      ${d.year ? `<span class="year">${esc(d.year)}</span>` : ""}
+      ${d.citation_count != null ? `<span class="p-cites">${Number(d.citation_count).toLocaleString("en-US")} citations</span>` : ""}
+    </div>
+    ${d.venue_full && d.venue_full !== d.venue ? `<div class="p-venue">${esc(d.venue_full)}</div>` : ""}
+    <div class="p-links"><button class="p-read" data-read="${idx}" title="Open this paper in the reader, with its own citations">Read this paper</button><button class="p-save" data-save="${idx}" title="Save this paper to your library (without opening it)">+ Add to library</button><button class="p-reading" data-reading="${idx}"></button>${Object.entries(d.links || {}).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join("")}</div>
+    <div class="p-h">Cited ${cites.length}× in this paper</div>
+    ${ctxHtml}
+    <div class="p-h">Reference [${esc(r.label)}]</div>
+    <div class="p-raw">${esc(r.parsed.raw)}</div>`;
+  $("#panel-body").querySelectorAll(".where").forEach((w) => w.onclick = () => focusSection(w.dataset.sec, idx));
+  $("#panel-body").querySelectorAll("[data-read]").forEach((b) => b.onclick = () => openPaper(+b.dataset.read));
+  $("#panel-body").querySelectorAll("[data-save]").forEach((b) => { b.onclick = () => saveCited(+b.dataset.save, b); checkCitedSaved(idx, b); });
+  $("#panel-body").querySelectorAll("[data-reading]").forEach((b) => { paintReading(b, false); b.onclick = () => toggleCitedReading(+b.dataset.reading, b); checkCitedReading(idx, b); });
+  loadAbstract(idx);
+  const panel = $("#panel");
+  panel.classList.remove("cited-by");
+  $("#btn-cited-by").classList.remove("on");
+  panel.classList.add("open");
+  panel.setAttribute("aria-hidden", "false");
+  if (!keepScroll) panel.scrollTop = 0;
+}
+
+// ---- saving papers to the library: a cited paper from its side panel, or the paper that is open
+// (e.g. one opened with "Read this paper")
+function markSaved(btn) {
+  btn.textContent = "✓ In library";
+  btn.disabled = true;
+  btn.classList.add("saved");
+  btn.title = "This paper is in your library";
+}
+
+async function checkCitedSaved(idx, btn) {
+  const job = state.jobId;
+  try {
+    const d = await (await fetch(`/api/jobs/${job}/refs/${idx}/library`)).json();
+    if (d.saved && btn.isConnected) markSaved(btn);
+  } catch { /* stays a button */ }
+}
+
+async function saveCited(idx, btn) {
+  const r = state.refs.get(idx);
+  btn.disabled = true;
+  btn.textContent = "Adding…";
+  try {
+    const res = await fetch(`/api/jobs/${state.jobId}/refs/${idx}/library`, { method: "POST" });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.detail || res.statusText);
+    markSaved(btn);
+    toast(d.new ? `“${r.display.title}” added to the library.` : "Already in the library.", 2500);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = "+ Add to library";
+    toast(e.message, 4000);
+  }
+}
+
+async function checkPaperSaved() {
+  const job = state.jobId, btn = $("#btn-save-paper");
+  btn.hidden = true;
+  try {
+    const d = await (await fetch(`/api/jobs/${job}/library`)).json();
+    if (job === state.jobId) btn.hidden = !!d.saved;
+  } catch { /* hidden */ }
+}
+
+async function savePaper() {
+  const btn = $("#btn-save-paper");
+  btn.disabled = true;
+  try {
+    const res = await fetch(`/api/jobs/${state.jobId}/library`, { method: "POST" });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+    btn.hidden = true;
+    toast("Added to the library.", 2500);
+  } catch (e) {
+    toast(e.message, 4000);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// Abstracts are fetched when a paper is opened (the server caches them for good).
+function abstractHtml(idx) {
+  const r = state.refs.get(idx);
+  const a = (r && r.abstract) || state.abstracts.get(idx);
+  if (!a || a.loading) return `<span class="p-note">Loading abstract…</span>`;
+  if (!a.text) return `<span class="p-note">No abstract found.</span>`;
+  const long = a.text.length > 520;
+  return `<div class="abs-text${long ? " clamped" : ""}">${esc(a.text)}</div>` +
+    `<div class="abs-foot">${long ? `<button class="abs-more">Show more</button>` : ""}` +
+    `${a.source ? `<span class="abs-src">via ${esc(a.source)}</span>` : ""}</div>`;
+}
+
+function wireAbstract() {
+  const box = $("#p-abstract");
+  const more = box && box.querySelector(".abs-more");
+  if (more) more.onclick = () => {
+    const t = box.querySelector(".abs-text");
+    t.classList.toggle("clamped");
+    more.textContent = t.classList.contains("clamped") ? "Show more" : "Show less";
+  };
+}
+
+async function loadAbstract(idx) {
+  const r = state.refs.get(idx);
+  if (r && r.abstract) { wireAbstract(); return; }        // prefetched by the server
+  const have = state.abstracts.get(idx);
+  if (have) { if (!have.loading) wireAbstract(); return; }
+  state.abstracts.set(idx, { loading: true });
+  const jobId = state.jobId;
+  let a = { text: null, source: null };
+  try {
+    const res = await fetch(`/api/jobs/${jobId}/abstract/${idx}`);
+    if (res.ok) a = await res.json();
+  } catch { /* offline: show "No abstract found." */ }
+  if (state.jobId !== jobId) return;
+  state.abstracts.set(idx, a);
+  if (state.selected === idx && $("#p-abstract")) { $("#p-abstract").innerHTML = abstractHtml(idx); wireAbstract(); }
+}
+
+function highlighter(r) {
+  const label = r.label;
+  const sur = r.display.first_author || r.parsed.first_author;
+  const pats = [];
+  if (label && /^\d+$/.test(label)) pats.push(`\\[[^\\]]*?\\b${label}\\b[^\\]]*?\\]`);
+  if (sur) pats.push(sur.split(/\s+/).pop().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + `(?:\\s+et\\s+al\\.?)?(?:,?\\s*\\(?\\d{4}[a-z]?\\)?)?`);
+  const re = pats.length ? new RegExp(pats.join("|"), "g") : null;
+  return (text) => {
+    const t = esc(text);
+    return re ? t.replace(re, (m) => `<mark>${m}</mark>`) : t;
+  };
+}
+
+function closePanel() {
+  state.selected = null;
+  if (LIB.previewKey) { LIB.previewKey = null; LIB.previewClosedAt = performance.now(); markPreviewed(); }
+  document.querySelectorAll(".card.selected").forEach((c) => c.classList.remove("selected"));
+  $("#panel").classList.remove("open", "cited-by");
+  $("#panel").setAttribute("aria-hidden", "true");
+  $("#btn-cited-by")?.classList.remove("on");
+  CITEDBY.job = null;
+}
+
+function focusSection(secId, idx) {
+  if (state.mode === "notes") setMode("reader");
+  readerFocus(idx, secId);
+}
+
+// ------------------------------------------------------------------ wiring
+function setupControls() {
+  $("#btn-back").onclick = goBack;
+  $("#btn-save-paper").onclick = savePaper;
+  $("#btn-close-start").onclick = closeStart;
+  // clicking the dimmed backdrop (not the card) goes back to the paper
+  $("#empty").addEventListener("click", (e) => { if (e.target === $("#empty")) closeStart(); });
+  $("#btn-pick").onclick = () => $("#file").click();
+  $("#file").onchange = (e) => { const files = [...e.target.files]; e.target.value = ""; addToLibrary(files).then((ok) => ok && afterAdding()); };
+  $("#url-form").onsubmit = (e) => { e.preventDefault(); const v = $("#url-input").value.trim(); if (v) startFromUrl(v); };
+  $("#panel-close").onclick = closePanel;
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $("#empty").classList.contains("overlay")) { closeStart(); return; }
+    if (e.target.matches("input, textarea")) { if (e.key === "Escape") e.target.blur(); return; }
+    if (e.key === "Escape") closePanel();
+  });
+
+  // drag & drop anywhere
+  let depth = 0;
+  const dz = $("#dropzone");
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    depth++; dz.hidden = false; e.preventDefault();
+    const lib = LIB.page === "library";
+    dz.classList.toggle("lib-mode", lib);       // a banner, so the papers stay visible as drop targets
+    $("#dropzone-text").textContent = lib
+      ? "Drop on a paper to attach it as supplementary material, anywhere else to add new papers" : "Drop PDFs to add them to the library";
+  });
+  addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener("dragleave", () => {
+    depth = Math.max(0, depth - 1);
+    if (!depth) { dz.hidden = true; clearSuppDrop(); }
+  });
+  addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; dz.hidden = true;
+    clearSuppDrop();
+    const row = LIB.page === "library" && e.target.closest?.(".lib-paper");
+    if (row) attachSupp(row.dataset.key, [...e.dataTransfer.files]);        // onto a paper: its supplement
+    else addToLibrary([...e.dataTransfer.files]).then((ok) => ok && afterAdding());   // added, not opened
+  });
+}
+
+setupControls();
+setupZoomButtons();
+setupReader();
+setupReviewPage();
+setupLibrary();
+setupCitedBy();
+setupReading();
+loadNotePrefs();
+// the address says what is shown: #library, #settings, or #job=<id> (a paper)
+function loadFromHash() {
+  const page = location.hash.replace(/^#/, "");
+  if (page === "library" || page === "settings") { showPage(page); return; }
+  showPage(null);
+  const m = location.hash.match(/job=(\w+)/);
+  if (!m) { if (!state.paper && !state.jobId) { $("#empty").hidden = false; } return; }
+  if (m[1] === state.jobId) return;
+  const prev = state.trail.at(-1);
+  if (prev && prev.jobId === m[1]) {           // the browser's back button
+    state.trail.pop();
+    state.mode = prev.mode;
+    state.restoreScroll = prev.scroll;
+  }
+  resetPaper();
+  $("#empty").hidden = true;
+  $("#paper-info").hidden = false;
+  loadJob(m[1]);
+}
+addEventListener("hashchange", loadFromHash);
+loadFromHash();

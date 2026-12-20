@@ -1,0 +1,687 @@
+// Library and Settings pages. The library lists every paper you added (kept in the library folder
+// chosen in Settings, ideally a cloud folder), grouped in your folders. Uses the globals of app.js.
+"use strict";
+
+const LIB = {
+  data: null, page: null,
+  // how the papers are shown: a list or a grid, with large, medium or small cards (kept in the browser)
+  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return ["grid", "map"].includes(v) ? v : "list"; } catch { return "list"; } })(),
+  size: (() => { try { const v = localStorage.getItem("paper-map-lib-size"); return v === "s" ? "s" : "l"; } catch { return "l"; } })(),
+};
+
+// "A. One, B. Two, C. Three et al."
+function authorLine(list) {
+  if (!list || !list.length) return "";
+  return list.length > 5 ? list.slice(0, 4).join(", ") + " et al." : list.join(", ");
+}
+
+function applyLibView() {
+  const box = $("#lib-body");
+  box.classList.toggle("grid", LIB.view === "grid");
+  box.classList.toggle("list", LIB.view === "list");
+  box.classList.toggle("map", LIB.view === "map");
+  box.closest(".lib-wrap")?.classList.toggle("wide", LIB.view !== "list");     // the grid uses the whole window
+  if (LIB.view !== "grid") box.querySelectorAll(".lib-list").forEach((l) => { l.style.gridTemplateColumns = ""; });
+  requestAnimationFrame(balanceRegions);
+  ["l", "s"].forEach((z) => box.classList.toggle("size-" + z, LIB.size === z));
+  $("#lib-view").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === LIB.view));
+  $("#lib-size").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === LIB.size));
+  if (typeof paintReadingFilter === "function") paintReadingFilter();
+}
+
+// ---------------------------------------------------------------------------- pages
+// show a page (called for the address: use goPage to go somewhere)
+function showPage(name) {           // "library", "settings" or null (back to the paper / start)
+  LIB.page = name;
+  document.body.classList.toggle("page-open", !!name);
+  if (name) { $("#empty").hidden = true; $("#empty").classList.remove("overlay"); }
+  else if (!state.paper && !state.jobId) $("#empty").hidden = false;
+  $("#library-page").hidden = name !== "library";
+  $("#settings-page").hidden = name !== "settings";
+  $("#btn-library").classList.toggle("on", name === "library");
+  $("#btn-settings").classList.toggle("on", name === "settings");
+  // on the library / settings: the way back to the paper that is open
+  const title = state.paper?.title || $("#paper-title").textContent || "";
+  $("#btn-to-paper").hidden = !(name && state.jobId);
+  $("#to-paper-title").textContent = title || "paper";
+  $("#btn-to-paper").title = title ? `Back to “${title}” (Esc)` : "Back to the paper (Esc)";
+  $("#tooltip").hidden = true;
+  if (name || LIB.previewKey) closePanel();     // a library paper's preview doesn't follow to the paper
+  if (name === "library") renderLibrary();
+  if (name === "settings") renderSettings();
+}
+
+// ---------------------------------------------------------------------------- library
+const fmtDate = (t) => (t ? new Date(t * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "");
+
+// the name before a colon ("KISS-GS: 3D Gaussian Splatting ..." -> "KISS-GS"); the full title is the tooltip
+function shortTitle(t) {
+  const i = String(t || "").indexOf(":");
+  return i > 0 ? t.slice(0, i).trim() : t;
+}
+
+// "CVPR'26": the conference with the short year (or only the year, if the venue is unknown)
+function venueTag(p) {
+  const yy = p.year ? "'" + String(p.year).slice(-2) : "";
+  if (p.venue) return `<span class="venue" style="background:${venueColor(p.venue)}" title="${esc(p.venue + (p.year ? " " + p.year : ""))}">${esc(p.venue + yy)}</span>`;
+  return p.year ? `<span class="venue none">${esc(String(p.year))}</span>` : "";
+}
+
+// grid view: inside each folder region, spread the cards over evenly filled rows (9 cards in a region
+// with room for 8: 5 + 4, not 8 + 1); every card has the same fixed size
+function balanceRegions() {
+  if (typeof $ !== "function") return;          // the observer fires before app.js is loaded
+  const box = $("#lib-body");
+  if (!box || !box.classList.contains("grid")) return;
+  const card = parseFloat(getComputedStyle(box).getPropertyValue("--lib-card")) || 210, gap = 12;
+  box.querySelectorAll(".lib-folder").forEach((sec) => {
+    const list = sec.querySelector(".lib-list");
+    const n = list.querySelectorAll(".lib-paper").length;
+    if (!n) { list.style.gridTemplateColumns = ""; return; }
+    const fit = Math.max(1, Math.floor((list.clientWidth + gap) / (card + gap)));
+    const cols = Math.min(fit, Math.ceil(n / Math.ceil(n / fit)));
+    list.style.gridTemplateColumns = `repeat(${cols}, ${card}px)`;
+  });
+}
+new ResizeObserver(() => balanceRegions()).observe(document.documentElement);
+
+// each folder gets its own colour: picked from the palette by its name (so it stays the same), the
+// next free one if another folder already has it; Unsorted stays grey
+// one colour per folder, all different: background, border and text colour. The list is ordered so
+// that any first n colours are as different as they can be (each one is the light colour, of those a
+// screen can show, farthest from all colours before it, and from the grey of Unsorted), so folders take
+// them in order (sorted by name). Up to 16 folders the closest two differ by ΔE(OKLab) 0.04 or more.
+const GROUP_COLORS = [
+  ["#ffecc9", "#e2c387", "#70530b"], ["#adefd5", "#53d1a8", "#0a684e"], ["#f5cffd", "#db9cea", "#7b358b"], ["#bce5fe", "#7ac1eb", "#0b5f86"],
+  ["#fed2ce", "#e9a29d", "#9a282b"], ["#dbe5ac", "#b3c15c", "#565f00"], ["#d8ffcf", "#9ddf8f", "#1f6a05"], ["#b2ffff", "#41e1e2", "#0d6566"],
+  ["#fed7a8", "#e9a953", "#784e08"], ["#e4e0fe", "#beb6e7", "#5c42a3"], ["#d4e8d3", "#a4c5a3", "#086b16"], ["#dcfef0", "#a2ddc5", "#0a684e"],
+  ["#a5f1f8", "#2bd2e0", "#0d646b"], ["#cff2fe", "#92cfe3", "#0d6277"], ["#f9fabf", "#d6d46c", "#5d5b0a"], ["#fedeeb", "#e5afc5", "#922961"],
+  ["#ecdbc5", "#ceb38d", "#764f04"], ["#bafce2", "#62deb4", "#0a684e"], ["#c7f2c5", "#89d388", "#086b16"], ["#f3eab0", "#d4c359", "#655902"],
+  ["#e4f1cd", "#b8ce91", "#4b6209"], ["#fecfe5", "#e89dc3", "#902a66"], ["#c0e7e7", "#82c5c6", "#0d6566"], ["#fde2d4", "#e2b6a0", "#8d3d00"],
+  ["#f3f9de", "#cbd3a7", "#565f00"], ["#caf2e7", "#8ad2bf", "#046756"], ["#f8e8ff", "#d7bce2", "#77368f"], ["#ebd6ea", "#cdaacb", "#823181"],
+  ["#f6e2bc", "#dab976", "#70530b"], ["#ffdafd", "#e5aae2", "#823181"], ["#abf6ea", "#3ed8c7", "#05665d"], ["#d2def6", "#a4b8de", "#2b51aa"],
+];
+function groupColors(ids) {
+  const out = {};
+  [...ids].sort((x, y) => x.localeCompare(y)).forEach((id, i) => { out[id] = GROUP_COLORS[i % GROUP_COLORS.length]; });
+  return out;
+}
+
+async function renderLibrary() {
+  const box = $("#lib-body");
+  // never rebuild the list under the user's hands: a drag would lose its card (and be cancelled), a
+  // rename or an open menu would close. Do it once they are done.
+  if (LIB.dragging || box.querySelector(".lib-paper.menu") || document.activeElement?.matches?.("#lib-body input.lib-folder-name")) {
+    LIB.renderLater = true;
+    clearTimeout(LIB.laterTimer);
+    if (!LIB.dragging) LIB.laterTimer = setTimeout(() => { if (LIB.page === "library") renderLibrary(); }, 1500);
+    return;
+  }
+  LIB.renderLater = false;
+  try {
+    const r = await fetch("/api/library");
+    LIB.data = await r.json();
+  } catch {
+    box.innerHTML = `<p class="lib-empty">Could not read the library.</p>`;
+    return;
+  }
+  const { papers, folders, root } = LIB.data;
+  applyLibView();
+  // venue and authors of papers saved before they were kept are being found: show them when ready
+  clearTimeout(LIB.pendingTimer);
+  if (LIB.data.pending && (LIB.pendingTries = (LIB.pendingTries || 0) + 1) < 20) {
+    LIB.pendingTimer = setTimeout(() => { if (LIB.page === "library") renderLibrary(); }, 4000);
+  } else if (!LIB.data.pending) LIB.pendingTries = 0;
+  $("#lib-count").textContent = papers.length === 1 ? "1 paper" : `${papers.length} papers`;
+  $("#lib-root").textContent = root;
+  if (LIB.view === "map" && papers.length) { renderMap(); return; }
+  if (!papers.length && !folders.length) {
+    box.innerHTML = `<p class="lib-empty">No papers yet. Add one with <b>Add paper</b> (a PDF, an arXiv ID or a link) or drop PDFs here; every paper you open is saved here automatically.</p>`;
+    return;
+  }
+  const known = new Set(folders.map((f) => f.id));
+  const groups = [...folders.map((f) => ({ id: f.id, name: f.name })), { id: "", name: "Unsorted" }];
+  // newest publication first; within a year by the arXiv number (year and month of the preprint)
+  const byDate = (a, b) => (b.year || 0) - (a.year || 0) || (b.arxiv || "").localeCompare(a.arxiv || "")
+    || (b.added || 0) - (a.added || 0);
+  const colors = groupColors(folders.map((f) => f.id));
+  const tint = (id) => { const c = colors[id]; return c ? `--g-bg:${c[0]};--g-line:${c[1]};--g-ink:${c[2]};` : ""; };
+  const options = (cur) => groups.map((g) => `<option value="${esc(g.id)}"${g.id === cur ? " selected" : ""}>${esc(g.name)}</option>`).join("");
+  // the "Reading list" filter: only bookmarked papers, and only the folders that hold some
+  paintReadingFilter();
+  const reading = LIB.readingOnly && LIB.view !== "map";
+  const visible = reading ? papers.filter((p) => p.reading) : papers;
+  const folderOf = (p) => (known.has(p.folder) ? p.folder : "");
+  const shown = reading ? groups.filter((g) => visible.some((p) => folderOf(p) === g.id)) : groups;
+  if (reading && !visible.length) {
+    box.innerHTML = `<p class="lib-empty">Your reading list is empty. Put a paper on it with the bookmark on its card (or in its preview, the reader's top bar, or a cited paper's panel), or click <b>Reading list</b> again to see all papers.</p>`;
+    return;
+  }
+  box.innerHTML = shown.map((g) => {
+    const list = visible.filter((p) => folderOf(p) === g.id).sort(byDate);
+    // grid view: each folder is a region of the window, about as many cards wide as fits its papers
+    // in a wide rectangle (1 -> 1, 4 -> 3, 9 -> 5, 20 -> 7 columns)
+    const cols = Math.max(1, Math.min(list.length, Math.ceil(Math.sqrt(list.length * 2))));
+    return `<section class="lib-folder" data-folder="${esc(g.id)}" style="--cols:${cols};${tint(g.id)}">
+      <div class="lib-folder-head">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor" opacity=".8"/></svg>
+        ${g.id ? `<input class="lib-folder-name" value="${esc(g.name)}" data-id="${esc(g.id)}" title="Rename this folder (renames it on disk too)" maxlength="80">` : `<span class="lib-folder-name">${esc(g.name)}</span>`}
+        <span class="lib-folder-count">${list.length}</span>
+        ${g.id ? `<button class="lib-folder-del" data-id="${esc(g.id)}" title="Delete this folder (its papers move to Unsorted)">×</button>` : ""}
+      </div>
+      <div class="lib-list">${list.length ? list.map((p) => `
+        <div class="lib-paper" draggable="true" data-key="${esc(p.key)}" title="Open">
+          <button class="lib-more" title="Options" aria-label="Options">⋯</button>
+          <button class="lib-bm${p.reading ? " on" : ""}" title="${p.reading ? "On your reading list (click to take it off)" : "Put on your reading list"}" aria-label="Reading list">${BOOKMARK_SVG}</button>
+          <div class="lib-teaser">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : `<span>No preview</span>`}</div>
+          <div class="lib-info">
+            <div class="lib-title" title="${esc(p.title)}">${venueTag(p)}<span class="lib-t">${esc(shortTitle(p.title))}</span></div>
+            ${p.authors.length ? `<div class="lib-authors" title="${esc(p.authors.join(", "))}">${esc(authorLine(p.authors))}</div>` : ""}
+            ${p.supp || p.notes || p.review ? `<div class="lib-meta">${p.supp ? `<span class="lib-supp" title="Supplementary material: ${esc(p.supp.name || "PDF")} (${p.supp.pages} page${p.supp.pages === 1 ? "" : "s"}), shown after the paper's last page">+ supp</span>` : ""}${[
+              p.notes ? `${p.notes} note${p.notes === 1 ? "" : "s"}` : "",
+              p.review ? `review: ${p.review} answer${p.review === 1 ? "" : "s"}` : "",
+            ].filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join(`<span class="dot">·</span>`)}</div>` : ""}
+          </div>
+          <div class="lib-actions">
+            <button class="lib-supp-add" title="Attach a supplementary material PDF (or drop one on this paper)">${p.supp ? "Replace supplementary" : "Add supplementary material"}</button>
+            ${p.supp ? `<button class="lib-supp-del" title="Remove the supplementary material (moved to the library's .trash folder)">Remove supplementary</button>` : ""}
+            <select class="lib-move" title="Move to folder">${options(known.has(p.folder) ? p.folder : "")}</select>
+            <button class="lib-del" title="Remove from the library (moved to the library's .trash folder)">Remove</button>
+          </div>
+        </div>`).join("") : `<div class="lib-drop-hint">Drag papers here</div>`}</div>
+    </section>`;
+  }).join("") + (reading ? "" : `<div class="lib-new-drop" title="Drop a paper here to put it in a new folder, or click to make an empty one"><b>＋ New folder</b><span>Drop a paper here</span></div>`);
+  balanceRegions();
+  markPreviewed();
+}
+
+// PDFs dropped on the library page are added to it without opening them (the server reads their
+// title and Figure 1 in the background, so the list is refreshed again a few seconds later)
+async function addToLibrary(files) {
+  const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+  if (!pdfs.length) { toast("Please drop a PDF file.", 2500); return; }
+  let added = 0;
+  const failed = [];
+  for (const [i, f] of pdfs.entries()) {
+    toast(pdfs.length > 1 ? `Adding ${i + 1} of ${pdfs.length}: ${f.name}…` : `Adding ${f.name}…`);
+    const fd = new FormData();
+    fd.append("file", f);
+    try {
+      const r = await fetch("/api/jobs", { method: "POST", body: fd });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      added++;
+    } catch (e) {
+      failed.push(`${f.name}: ${e.message}`);
+    }
+  }
+  toast(failed.length ? `Could not add ${failed.join("; ")}` : added === 1 ? "Added to the library." : `${added} papers added to the library.`,
+    failed.length ? 5000 : 2500);
+  if (failed.length && !$("#empty").hidden) showEmptyError(`Could not add ${failed.join("; ")}`);
+  libraryChanged();
+  return added > 0;
+}
+
+// the server reads a new paper's title, Figure 1, venue and authors in the background: refresh a few times
+function libraryChanged() {
+  if (LIB.page === "library") renderLibrary();
+  for (const wait of [3000, 8000, 15000]) setTimeout(() => { if (LIB.page === "library") renderLibrary(); }, wait);
+}
+
+// ---- supplementary material: dropped on a paper of the list, or chosen with its button
+async function attachSupp(key, files) {
+  const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+  if (!pdfs.length) { toast("Please drop a PDF file.", 2500); return; }
+  const p = LIB.data?.papers.find((x) => x.key === key);
+  if (p?.supp && !confirm(`Replace the supplementary material of “${p.title}” (${p.supp.name}) with ${pdfs[0].name}?\n\nThe old one is moved to the library's .trash folder.`)) return;
+  toast(`Attaching ${pdfs[0].name}…`);
+  const fd = new FormData();
+  fd.append("file", pdfs[0]);
+  try {
+    const r = await fetch(`/api/library/${key}/supp`, { method: "POST", body: fd });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    toast(`Supplementary material attached (${d.pages} page${d.pages === 1 ? "" : "s"})${pdfs.length > 1 ? "; only the first PDF was used" : ""}.`, 3000);
+  } catch (e) {
+    toast(`Could not attach it: ${e.message}`, 5000);
+  }
+  if (state.paper?.key === key) refreshOpenPaper();
+  if (LIB.page === "library") renderLibrary();
+}
+
+async function removeSupp(key) {
+  const p = LIB.data?.papers.find((x) => x.key === key);
+  if (!confirm(`Remove the supplementary material of “${p ? p.title : "this paper"}”?\n\nIt is moved to the library's .trash folder.`)) return;
+  await fetch(`/api/library/${key}/supp`, { method: "DELETE" });
+  if (state.paper?.key === key) refreshOpenPaper();
+  renderLibrary();
+}
+
+// the open paper got (or lost) its supplement: fetch its new pages
+function refreshOpenPaper() {
+  clearTimeout(state.pollTimer);
+  poll();
+}
+
+function clearSuppDrop() {
+  document.querySelectorAll(".lib-paper.supp-drop").forEach((x) => x.classList.remove("supp-drop"));
+}
+
+// folders are real folders in the library folder; their id is their path there
+const folderUrl = (id) => "/api/library-folders/" + id.split("/").map(encodeURIComponent).join("/");
+
+async function folderCall(url, method, body) {
+  const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || r.statusText);
+  return d;
+}
+
+async function moveToFolder(key, folder) {
+  await fetch(`/api/library/${key}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder }) });
+  renderLibrary();
+}
+
+// go to a page, or (null) back to the open paper
+function goPage(name) {
+  const hash = name || (state.jobId ? "job=" + state.jobId : "");
+  if (location.hash.replace(/^#/, "") === hash) { showPage(name); return; }
+  if (hash) location.hash = hash;
+  else { history.pushState(null, "", location.pathname); showPage(null); }
+}
+
+// a click on a paper (list, grid or map) shows its preview in the side panel; "Open paper" there (or a
+// double click on the paper) opens it
+async function previewLibraryPaper(key) {
+  const p = LIB.data?.papers.find((x) => x.key === key);
+  if (!p) return;
+  LIB.previewKey = key;
+  markPreviewed();
+  const authors = p.authors?.length ? p.authors.join(", ") : "";
+  const folder = LIB.data.folders.find((f) => f.id === p.folder)?.name || "";
+  const counts = [p.notes ? `${p.notes} note${p.notes === 1 ? "" : "s"}` : "", p.review ? "review started" : "", p.supp ? "+ supplementary" : ""].filter(Boolean).join(" · ");
+  $("#panel-body").innerHTML = `
+    <h2 class="p-title">${esc(p.title)}</h2>
+    <div class="p-authors">${esc(authors)}</div>
+    <div class="p-thumb">${p.teaser ? `<img src="/api/library/${esc(key)}/teaser?v=${esc(String(p.added || ""))}" alt="">` : `<div class="p-note" style="padding:14px">No teaser image.</div>`}</div>
+    <div class="p-h">Abstract</div>
+    <div class="p-abstract" id="lib-abstract"><span class="p-note">Reading the abstract…</span></div>
+    <div class="p-meta">
+      ${p.venue ? `<span class="venue" style="background:${venueColor(p.venue)};max-width:none">${esc(p.venue)}</span>` : ""}
+      ${p.year ? `<span class="year">${esc(p.year)}</span>` : ""}
+      ${counts ? `<span class="p-cites">${esc(counts)}</span>` : ""}
+    </div>
+    <div class="p-venue" id="lib-venue-full" hidden></div>
+    <div class="p-links"><button class="p-read" id="lib-open" title="Open this paper in the reader (or double-click the paper)">Open paper</button><button class="p-reading" id="lib-preview-reading"></button><span id="lib-links"></span></div>
+    <div class="p-h">In your library</div>
+    <div class="p-note">${esc(folder || "Unsorted")}${p.path ? ` · <span class="lib-preview-path">${esc(p.path)}</span>` : ""}</div>`;
+  $("#lib-open").onclick = () => openLibraryPaper(key);
+  paintReading($("#lib-preview-reading"), !!p.reading);
+  $("#lib-preview-reading").onclick = async () => {
+    const b = $("#lib-preview-reading");
+    try {
+      const on = await setReading(key, !b.classList.contains("on"));
+      paintReading(b, on);
+      const card = document.querySelector(`#lib-body .lib-paper[data-key="${CSS.escape(key)}"] .lib-bm`);
+      if (card) card.classList.toggle("on", on);
+      paintReadingFilter();
+      if (!on && LIB.readingOnly) renderLibrary();
+    } catch (err) { toast(err.message, 4000); }
+  };
+  const panel = $("#panel");
+  panel.classList.remove("cited-by");
+  panel.classList.add("open");
+  panel.setAttribute("aria-hidden", "false");
+  panel.scrollTop = 0;
+  let d = {};
+  try { d = await (await fetch(`/api/library/${key}/details`)).json(); } catch { /* offline */ }
+  if (LIB.previewKey !== key || !$("#lib-abstract")) return;
+  $("#lib-abstract").innerHTML = d.abstract ? esc(d.abstract) : `<span class="p-note">No abstract found in the PDF.</span>`;
+  if (d.venue_full && d.venue_full !== p.venue) { $("#lib-venue-full").hidden = false; $("#lib-venue-full").textContent = d.venue_full; }
+  if (d.arxiv) $("#lib-links").innerHTML = `<a href="https://arxiv.org/abs/${esc(d.arxiv)}" target="_blank" rel="noopener">arXiv ↗</a>`;
+}
+
+// the paper shown in the panel is outlined (also after the list is drawn again)
+function markPreviewed() {
+  const open = $("#panel").classList.contains("open") || LIB.previewKey;
+  document.querySelectorAll("#lib-body .previewed").forEach((x) => x.classList.remove("previewed"));
+  if (!open || !LIB.previewKey) return;
+  document.querySelectorAll(`#lib-body [data-key="${CSS.escape(LIB.previewKey)}"]`).forEach((x) => x.classList.add("previewed"));
+}
+
+async function openLibraryPaper(key) {
+  LIB.previewKey = null;
+  closePanel();
+  const p = LIB.data?.papers.find((x) => x.key === key);
+  toast(`Opening “${p ? p.title : "paper"}”…`);
+  try {
+    const r = await fetch(`/api/library/${key}/open`, { method: "POST" });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    toast("");
+    if (d.id !== state.jobId) { state.trail = []; goToJob(d.id, p ? p.title : ""); }    // a fresh start, no Back trail
+    else { goPage(null); refreshOpenPaper(); }
+  } catch (e) {
+    toast(e.message, 4000);
+  }
+}
+
+function setupLibrary() {
+  const seg = (id, key, store) => $(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const was = LIB[key];
+    LIB[key] = b.dataset.v;
+    try { localStorage.setItem(store, b.dataset.v); } catch { /* private */ }
+    applyLibView();
+    // the map is drawn differently from the list and grid; card sizes change its layout too
+    if ((key === "view" && (was === "map" || b.dataset.v === "map") && was !== b.dataset.v) || (key === "size" && LIB.view === "map")) renderLibrary();
+  });
+  seg("#lib-view", "view", "paper-map-lib-view");
+  setupMap();
+  seg("#lib-size", "size", "paper-map-lib-size");
+  $("#btn-library").onclick = () => goPage("library");
+  $("#btn-to-paper").onclick = () => goPage(null);
+  $("#btn-settings").onclick = () => goPage(LIB.page === "settings" && state.jobId ? null : "settings");
+  $("#lib-change").onclick = () => goPage("settings");
+  $("#lib-add").onclick = () => openStart();
+  // Escape on a page goes back to the open paper
+  document.addEventListener("keydown", (e) => {
+    // Esc closes a paper's preview first (whichever of the two Esc handlers runs first)
+    if (e.key === "Escape" && (LIB.previewKey || performance.now() - (LIB.previewClosedAt || 0) < 100)) { closePanel(); return; }
+    if (e.key === "Escape" && LIB.page && state.paper && $("#empty").hidden && !e.target.matches("input, textarea, select")) goPage(null);
+  });
+
+  $("#lib-new-folder").onclick = async () => {
+    let id;
+    try { ({ id } = await folderCall("/api/library-folders", "POST", { name: "New folder" })); } catch (e) { toast(e.message, 4000); return; }
+    await renderLibrary();
+    const inp = $(`#lib-body .lib-folder-name[data-id="${id}"]`);
+    if (inp) { inp.focus(); inp.select(); }
+  };
+
+  const body = $("#lib-body");
+  // files dragged over a paper: it lights up as the target for supplementary material
+  body.addEventListener("dragover", (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
+    const row = (e.target.nodeType === 1 ? e.target : e.target.parentElement)?.closest(".lib-paper");
+    body.querySelectorAll(".lib-paper.supp-drop").forEach((x) => x !== row && x.classList.remove("supp-drop"));
+    if (row) { row.classList.add("supp-drop"); e.dataTransfer.dropEffect = "copy"; }
+  });
+  const suppInput = $("#lib-supp-file");
+  let suppKey = null;
+  suppInput.onchange = () => { if (suppKey && suppInput.files.length) attachSupp(suppKey, [...suppInput.files]); suppInput.value = ""; };
+  // small cards: the options open from the ⋯ button (not on hover), and close with a click elsewhere
+  const closeMenus = (except) => body.querySelectorAll(".lib-paper.menu").forEach((x) => x !== except && x.classList.remove("menu"));
+  document.addEventListener("click", (e) => { if (!e.target.closest(".lib-paper.menu")) closeMenus(); });
+  body.addEventListener("click", async (e) => {
+    const more = e.target.closest(".lib-more");
+    if (more) {
+      e.stopPropagation();
+      const row = more.closest(".lib-paper");
+      closeMenus(row);
+      row.classList.toggle("menu");
+      return;
+    }
+    const bm = e.target.closest(".lib-bm");
+    if (bm) {
+      e.stopPropagation();
+      const key = bm.closest(".lib-paper").dataset.key;
+      try {
+        const on = await setReading(key, !bm.classList.contains("on"));
+        bm.classList.toggle("on", on);
+        bm.title = on ? "On your reading list (click to take it off)" : "Put on your reading list";
+        paintReadingFilter();
+        if (LIB.previewKey === key && $("#lib-preview-reading")) paintReading($("#lib-preview-reading"), on);
+        if (!on && LIB.readingOnly) renderLibrary();       // it leaves the filtered list
+      } catch (err) { toast(err.message, 4000); }
+      return;
+    }
+    const add = e.target.closest(".lib-supp-add");
+    if (add) { e.stopPropagation(); suppKey = add.closest(".lib-paper").dataset.key; suppInput.click(); return; }
+    const sdel = e.target.closest(".lib-supp-del");
+    if (sdel) { e.stopPropagation(); removeSupp(sdel.closest(".lib-paper").dataset.key); return; }
+    const del = e.target.closest(".lib-del");
+    if (del) {
+      e.stopPropagation();
+      const key = del.closest(".lib-paper").dataset.key;
+      const p = LIB.data.papers.find((x) => x.key === key);
+      if (!confirm(`Remove “${p.title}” from the library?\n\nIts PDF, notes and review are moved to the .trash folder inside the library folder.`)) return;
+      await fetch(`/api/library/${key}`, { method: "DELETE" });
+      renderLibrary();
+      return;
+    }
+    const fdel = e.target.closest(".lib-folder-del");
+    if (fdel) {
+      const f = LIB.data.folders.find((x) => x.id === fdel.dataset.id);
+      if (!confirm(`Delete the folder “${f.name}”?\n\nIts papers move to the library folder itself (Unsorted); the folder is deleted from disk if nothing else is left in it.`)) return;
+      try {
+        const d = await folderCall(folderUrl(fdel.dataset.id), "DELETE");
+        if (!d.removed) toast(`The folder “${f.name}” still has other files in it, so it was kept on disk.`, 5000);
+      } catch (err) { toast(err.message, 4000); }
+      renderLibrary();
+      return;
+    }
+    if (e.target.closest(".lib-actions, .lib-folder-head, .lib-supp, .lib-more, .lib-bm")) return;
+    const row = e.target.closest(".lib-paper");
+    if (row) previewLibraryPaper(row.dataset.key);
+  });
+  body.addEventListener("dblclick", (e) => {
+    if (e.target.closest?.(".lib-actions, .lib-folder-head, .lib-supp, .lib-more, .lib-bm, input, select")) return;
+    const row = e.target.closest?.(".lib-paper, .map-card");
+    if (row) openLibraryPaper(row.dataset.key);
+  });
+  body.addEventListener("change", (e) => {
+    const sel = e.target.closest(".lib-move");
+    if (sel) moveToFolder(sel.closest(".lib-paper").dataset.key, sel.value);
+  });
+  // rename a folder: edit its name, saved when leaving the field (or Enter)
+  body.addEventListener("keydown", (e) => {
+    if (e.target.matches(".lib-folder-name") && (e.key === "Enter" || e.key === "Escape")) e.target.blur();
+  });
+  body.addEventListener("focusout", async (e) => {
+    const inp = e.target.closest("input.lib-folder-name");
+    if (!inp) return;
+    const name = inp.value.trim();
+    if (!name || name === inp.dataset.id.split("/").pop()) { inp.value = inp.dataset.id; return; }
+    try { await folderCall(folderUrl(inp.dataset.id), "PATCH", { name }); } catch (err) { toast(err.message, 4000); }
+    renderLibrary();                      // the folder (and its papers' paths) have a new name
+  });
+  // drag papers between folders
+  // ---- dragging papers: into another folder, or onto the "+ New folder" area
+  // Browsers differ here: dataTransfer.types may be a list without .includes, and the element under the
+  // pointer may be a bare text node. While a paper is dragged, the whole library page accepts it (no
+  // "no drop" cursor anywhere); where it lands decides what happens.
+  const PAPER = "application/x-lib-paper";
+  const isPaperDrag = (e) => LIB.dragKey != null || Array.from(e.dataTransfer?.types || []).includes(PAPER);
+  const under = (e) => {
+    let t = e.target;
+    if (!t || t.nodeType !== 1) t = t?.parentElement || null;
+    if (!t || !t.closest) t = document.elementFromPoint(e.clientX, e.clientY);
+    return t || document.body;
+  };
+  const targetOf = (e) => {
+    const t = under(e);
+    const sec = t.closest(".lib-folder");
+    if (sec) return { sec };
+    if (t.closest(".lib-new-drop") || !t.closest(".lib-head, .lib-where, button, input, select")) return { newFolder: true };
+    return {};
+  };
+  const page = $("#library-page");
+  const zone = () => body.querySelector(".lib-new-drop");
+  const clearMarks = () => {
+    body.querySelectorAll(".lib-folder.drop").forEach((x) => x.classList.remove("drop"));
+    zone()?.classList.remove("on");
+  };
+
+  body.addEventListener("dragstart", (e) => {
+    const row = under(e).closest(".lib-paper");
+    if (!row) return;
+    e.dataTransfer.setData(PAPER, row.dataset.key);
+    e.dataTransfer.setData("text/plain", row.dataset.key);      // some browsers start a drag only with text
+    e.dataTransfer.effectAllowed = "move";
+    LIB.dragKey = row.dataset.key;
+    LIB.dragging = true;
+    row.classList.add("dragging");
+    body.classList.add("dragging-paper");
+    // grid: the cards fold away so that every folder is in view as a drop target. Not in this event
+    // itself: hiding the dragged card while the drag starts would cancel it.
+    if (LIB.view === "grid") {
+      LIB.dragScroll = page.scrollTop;
+      // the folder the paper comes from stays open (first, with its cards and the paper being moved);
+      // the others become tiles
+      const src = row.closest(".lib-folder");
+      setTimeout(() => {
+        if (!LIB.dragging) return;
+        src?.classList.add("drag-source");
+        body.classList.add("drag-overview");
+        page.scrollTop = 0;
+        const list = src?.querySelector(".lib-list");
+        if (list && src.scrollHeight > src.clientHeight) src.scrollTop = row.offsetTop - src.offsetTop - 60;
+      }, 0);
+    }
+  });
+  // scrolling while a paper is dragged: the mouse wheel (where the browser passes it on during a drag),
+  // and near the top or bottom edge of the window the page scrolls by itself, faster closer to the edge
+  const EDGE = 90;
+  let edgeSpeed = 0, edgeRaf = 0, edgeLast = 0;        // speed in pixels per second
+  const edgeStep = (now) => {
+    edgeRaf = 0;
+    if (!LIB.dragging || !edgeSpeed) { edgeLast = 0; return; }
+    const dt = edgeLast ? Math.min(0.05, (now - edgeLast) / 1000) : 1 / 60;
+    edgeLast = now;
+    page.scrollTop += edgeSpeed * dt;
+    edgeRaf = requestAnimationFrame(edgeStep);
+  };
+  const edgeScroll = (e) => {
+    const r = page.getBoundingClientRect();
+    const top = e.clientY - r.top, bottom = r.bottom - e.clientY;
+    const speed = (d) => 150 + 1050 * (1 - Math.max(0, d) / EDGE);      // 150 px/s at the zone's edge, 1200 at the window's
+    edgeSpeed = top < EDGE ? -speed(top) : bottom < EDGE ? speed(bottom) : 0;
+    if (edgeSpeed && !edgeRaf) edgeRaf = requestAnimationFrame(edgeStep);
+  };
+  page.addEventListener("wheel", (e) => {
+    if (!LIB.dragging) return;
+    e.preventDefault();
+    page.scrollTop += e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+  }, { passive: false });
+
+  const endDrag = () => {
+    edgeSpeed = 0;
+    if (body.classList.contains("drag-overview")) {        // back to the cards, where the user was
+      body.classList.remove("drag-overview");
+      body.querySelectorAll(".drag-source").forEach((x) => { x.classList.remove("drag-source"); x.scrollTop = 0; });
+      page.scrollTop = LIB.dragScroll || 0;
+    }
+    LIB.dragging = false;
+    LIB.dragKey = null;
+    body.querySelectorAll(".lib-paper.dragging").forEach((x) => x.classList.remove("dragging"));
+    body.classList.remove("dragging-paper");
+    clearMarks();
+    if (LIB.renderLater) setTimeout(renderLibrary, 0);       // an update that waited for the drag
+  };
+  body.addEventListener("dragend", endDrag);
+  // a mouse moving with no button pressed means no drag is running (in case a dragend never came)
+  document.addEventListener("pointermove", (e) => { if (LIB.dragging && !e.buttons) endDrag(); });
+
+  const over = (e) => {
+    if (!isPaperDrag(e)) return;
+    e.preventDefault();
+    edgeScroll(e);
+    e.dataTransfer.dropEffect = "move";
+    const t = targetOf(e);
+    body.querySelectorAll(".lib-folder.drop").forEach((x) => x !== t.sec && x.classList.remove("drop"));
+    t.sec?.classList.add("drop");
+    zone()?.classList.toggle("on", !!t.newFolder);
+  };
+  page.addEventListener("dragenter", over);
+  page.addEventListener("dragover", over);
+  page.addEventListener("dragleave", (e) => { if (!e.relatedTarget || !page.contains(e.relatedTarget)) edgeSpeed = 0; });
+  page.addEventListener("drop", async (e) => {
+    if (!isPaperDrag(e)) return;
+    e.preventDefault();
+    const key = LIB.dragKey || e.dataTransfer.getData(PAPER);
+    const t = targetOf(e);
+    endDrag();
+    if (!key) return;
+    const p = LIB.data.papers.find((x) => x.key === key);
+    if (t.sec) {
+      if (p && (p.folder || "") !== t.sec.dataset.folder) moveToFolder(key, t.sec.dataset.folder);
+      return;
+    }
+    if (!t.newFolder) return;
+    let id;
+    try {
+      ({ id } = await folderCall("/api/library-folders", "POST", { name: "New folder" }));
+      await folderCall(`/api/library/${key}`, "PATCH", { folder: id });
+    } catch (err) { toast(err.message, 4000); renderLibrary(); return; }
+    await renderLibrary();
+    const inp = $(`#lib-body .lib-folder-name[data-id="${CSS.escape(id)}"]`);
+    if (inp) { inp.scrollIntoView({ block: "nearest" }); inp.focus(); inp.select(); }
+    toast("New folder: type its name.", 2500);
+  });
+  body.addEventListener("click", (e) => { if (e.target.closest?.(".lib-new-drop")) $("#lib-new-folder").click(); });
+
+  setupSettings();
+}
+
+// ---------------------------------------------------------------------------- settings
+async function renderSettings() {
+  $("#st-status").textContent = "";
+  $("#st-cols").querySelectorAll("button").forEach((b) => b.classList.toggle("on", +b.dataset.v === READER.MAX_COLS));
+  try {
+    const s = await (await fetch("/api/settings")).json();
+    $("#st-dir").value = s.library_dir;
+    $("#st-current").textContent = s.library_dir + (s.library_dir === s.default_dir ? "  (inside the app's folder, on this computer only)" : "");
+    $("#st-papers").textContent = s.papers === 1 ? "1 paper" : `${s.papers} papers`;
+    $("#st-suggest").innerHTML = s.suggestions.length
+      ? `<span class="st-label">Found on this computer:</span>` + s.suggestions.map((x) => `<button class="btn st-sug" data-path="${esc(x.path)}" title="${esc(x.path)}">${esc(x.name)}</button>`).join("")
+      : "";
+    LIB.settings = s;
+  } catch {
+    $("#st-status").textContent = "Could not read the settings.";
+  }
+}
+
+function setupSettings() {
+  $("#st-cols").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    setCardCols(+b.dataset.v);
+    $("#st-cols").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  });
+  $("#st-suggest").addEventListener("click", (e) => {
+    const b = e.target.closest(".st-sug");
+    if (b) $("#st-dir").value = b.dataset.path;
+  });
+  $("#st-browse").onclick = async () => {
+    $("#st-status").textContent = "A folder dialog is open (it may be behind this window)…";
+    try {
+      const r = await fetch("/api/settings/browse", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initial: $("#st-dir").value }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || r.statusText);
+      if (d.path) $("#st-dir").value = d.path;
+      $("#st-status").textContent = "";
+    } catch (e) {
+      $("#st-status").textContent = e.message;
+    }
+  };
+  $("#st-save").onclick = async () => {
+    const dir = $("#st-dir").value.trim();
+    if (!dir) return;
+    $("#st-status").textContent = "Saving…";
+    try {
+      const r = await fetch("/api/settings", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ library_dir: dir, copy: $("#st-copy").checked }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || r.statusText);
+      await renderSettings();
+      $("#st-status").textContent = d.copied ? `Done: ${d.copied} files copied to the new folder.` : "Done.";
+    } catch (e) {
+      $("#st-status").textContent = e.message;
+    }
+  };
+}

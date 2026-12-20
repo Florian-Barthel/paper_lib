@@ -1,0 +1,16 @@
+[project]
+name = "paper-map"
+version = "0.1.0"
+description = "Drop a research paper PDF and explore its cited works on a 2D canvas, grouped by section."
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "python-multipart>=0.0.9",
+    "pymupdf>=1.24",
+    "httpx>=0.27",
+    "pillow>=10.0",
+]
+
+[tool.uv]
+package = false

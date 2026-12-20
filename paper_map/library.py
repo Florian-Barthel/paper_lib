@@ -1,0 +1,1131 @@
+"""The library: every paper you add, kept in a folder you choose (ideally inside OneDrive, iCloud Drive,
+Dropbox, ...), so the app on another computer pointed at the same folder continues where you left off.
+
+The library folder is meant to be read by people too: its folders are the library's folders and every
+paper is a PDF named after its title. The app's own data sits in one hidden-ish folder, .paper-map:
+
+    CVPR Reviews/                              a folder of the library
+      Some Paper Title.pdf                     a paper
+      Some Paper Title - Supplementary.pdf     its supplementary material
+    Another Paper Title.pdf                    a paper in no folder ("Unsorted")
+    .paper-map/
+      papers/<key>/paper.json      title, where its PDF (and supplement) are, source, dates
+      papers/<key>/notes.json      your notes
+      papers/<key>/review.json     your review
+      papers/<key>/teaser.jpg      Figure 1 of the paper, for the library list
+      papers/<key>/cache.json      lookups and abstracts of its cited papers (imported into the local cache)
+      thumbs/<ref key>.jpg         teaser images of cited papers, shared by all papers
+      trash/                       papers and supplements removed from the library
+
+key = first 20 hex digits of the PDF's SHA-1. A PDF moved or renamed outside the app is found again by
+its content. Moving and renaming folders in the app moves and renames them on disk.
+
+Which folder is used is a setting of this computer (.cache/settings.json), not part of the library.
+Every file is written to a temporary name and then renamed, so a sync client never sees half a file.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import sys
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import resolver
+
+SETTINGS = resolver.CACHE_DIR / "settings.json"
+DEFAULT_ROOT = resolver.CACHE_DIR / "library"
+LEGACY_NOTES = resolver.CACHE_DIR / "notes"
+LEGACY_REVIEWS = resolver.CACHE_DIR / "reviews"
+DATA = ".paper-map"
+SUPP_SUFFIX = " - Supplementary"
+_lock = threading.RLock()
+_migrated: set[str] = set()
+
+
+# ---------------------------------------------------------------------------- files
+
+def _read(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _replace(tmp: Path, path: Path) -> None:
+    """Put tmp in place of path. Sync clients (OneDrive, Dropbox, ...) lock a file for a moment while
+    they upload it, so a refused rename is tried again for a few seconds."""
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+                raise
+            time.sleep(min(1.0, 0.1 * (attempt + 1)))
+
+
+def _write(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    _replace(tmp, path)
+
+
+def _write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
+    tmp.write_bytes(data)
+    _replace(tmp, path)
+
+
+_BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def safe_name(text: str | None, limit: int = 120) -> str:
+    """A file or folder name that works on Windows, macOS and Linux (and in cloud folders)."""
+    s = re.sub(r"\s*:\s+", " - ", text or "")        # "Title: Subtitle" -> "Title - Subtitle"
+    s = _BAD.sub(" ", s)
+    s = re.sub(r"\s+", " ", s).strip().strip(".").strip()
+    if len(s) > limit:
+        cut = s[:limit].rsplit(" ", 1)[0]
+        s = (cut if len(cut) > limit * 0.6 else s[:limit]).rstrip(" .,;:-")
+    if not s or s.lower() in _RESERVED:
+        s = (s + "_") if s else "Untitled"
+    return s
+
+
+def _unique(path: Path, own: Path | None = None) -> Path:
+    """path, or "name (2).pdf", "name (3).pdf", ... if that is taken by another file."""
+    cand, i = path, 2
+    while cand.exists() and not (own is not None and _same(cand, own)):
+        cand = path.with_name(f"{path.stem} ({i}){path.suffix}")
+        i += 1
+    return cand
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _rel(p: Path) -> str:
+    return p.relative_to(root()).as_posix()
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha1(data).hexdigest()[:20]
+
+
+def _file_sha(p: Path) -> str | None:
+    """A PDF's key, remembered per path, size and date (so a scan reads each file once)."""
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    ck = f"pdfsha:{p}|{st.st_size}|{int(st.st_mtime)}"
+    hit = resolver.CACHE.get(ck)
+    if hit:
+        return hit.get("sha")
+    try:
+        h = hashlib.sha1()
+        with open(p, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+    except OSError:
+        return None
+    sha = h.hexdigest()[:20]
+    resolver.CACHE.put(ck, {"sha": sha})
+    return sha
+
+
+# ---------------------------------------------------------------------------- settings
+
+def settings() -> dict:
+    return _read(SETTINGS, {})
+
+
+def root() -> Path:
+    d = settings().get("library_dir")
+    r = Path(d) if d else DEFAULT_ROOT
+    if str(r) not in _migrated:
+        _migrated.add(str(r))
+        try:
+            migrate(r)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+    return r
+
+
+def set_root(path: str, copy_existing: bool) -> dict:
+    """Use another library folder; with copy_existing, papers of the current one are copied there
+    (papers already in the new folder are kept, so two computers' libraries merge)."""
+    new = Path(path).expanduser()
+    if not new.is_absolute():
+        raise ValueError("Choose a full folder path.")
+    if new.exists() and not new.is_dir():
+        raise ValueError("That is a file, not a folder.")
+    new.mkdir(parents=True, exist_ok=True)
+    old = root()
+    copied = 0
+    with _lock:
+        if copy_existing and old.exists() and old.resolve() != new.resolve():
+            migrate(new)
+            copied = _merge_copy(old, new)
+        s = settings()
+        s["library_dir"] = str(new)
+        _write(SETTINGS, s)
+        _migrated.discard(str(new))
+    root()                       # migrate the new folder if it has the old layout
+    return {"library_dir": str(new), "copied": copied}
+
+
+def _merge_copy(src: Path, dst: Path) -> int:
+    """Copy the papers of library src into library dst (papers dst already has are left alone)."""
+    n = 0
+    for d in (src / DATA / "papers").iterdir() if (src / DATA / "papers").exists() else []:
+        target = dst / DATA / "papers" / d.name
+        if target.exists():
+            continue
+        meta = _read(d / "paper.json", {})
+        for field in ("pdf", "supp_file"):
+            rel = meta.get(field)
+            if rel and (src / rel).exists():
+                to = _unique(dst / rel)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src / rel, to)
+                meta[field] = to.relative_to(dst).as_posix()
+                n += 1
+        shutil.copytree(d, target, ignore=shutil.ignore_patterns("*.tmp"))
+        _write(target / "paper.json", meta)
+        n += 1
+    st, dt = src / DATA / "thumbs", dst / DATA / "thumbs"
+    for t in st.iterdir() if st.exists() else []:
+        if not (dt / t.name).exists():
+            dt.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(t, dt / t.name)
+            n += 1
+    for f in src.iterdir():           # empty folders of the library
+        if f.is_dir() and not f.name.startswith("."):
+            (dst / f.name).mkdir(exist_ok=True)
+    return n
+
+
+def cloud_suggestions() -> list[dict]:
+    """Cloud folders found on this computer, each with a "Paper Map" folder inside as the suggestion."""
+    home = Path.home()
+    found: list[tuple[str, Path]] = []
+    for var, label in (("OneDriveConsumer", "OneDrive"), ("OneDriveCommercial", None), ("OneDrive", "OneDrive")):
+        v = os.environ.get(var)
+        if v:
+            found.append((label or Path(v).name, Path(v)))
+    found += [
+        ("iCloud Drive", home / "iCloudDrive"),
+        ("iCloud Drive", home / "Library" / "Mobile Documents" / "com~apple~CloudDocs"),
+        ("Dropbox", home / "Dropbox"),
+        ("Google Drive", home / "Google Drive"),
+        ("Google Drive", Path("G:/My Drive") if sys.platform == "win32" else home / "Google Drive" / "My Drive"),
+    ]
+    out, seen = [], set()
+    for label, p in found:
+        try:
+            if p.is_dir() and str(p).lower() not in seen:
+                seen.add(str(p).lower())
+                out.append({"name": label, "path": str(p / "Paper Map")})
+        except OSError:
+            pass
+    return out
+
+
+def browse_folder(initial: str | None = None) -> str | None:
+    """A native folder dialog on this computer (the app runs locally)."""
+    import tkinter
+    from tkinter import filedialog
+    tk = tkinter.Tk()
+    tk.withdraw()
+    tk.attributes("-topmost", True)
+    try:
+        path = filedialog.askdirectory(parent=tk, title="Choose the Paper Map library folder",
+                                       initialdir=initial or str(Path.home()), mustexist=False)
+    finally:
+        tk.destroy()
+    return str(Path(path)) if path else None
+
+
+# ---------------------------------------------------------------------------- the old layout
+
+def migrate(r: Path) -> int:
+    """Turn a library in the first layout (papers/<key>/paper.pdf, library.json) into this one."""
+    old = r / "papers"
+    if not old.is_dir() or not any((d / "paper.pdf").exists() for d in old.iterdir() if d.is_dir()):
+        return 0
+    with _lock:
+        names = {f.get("id"): f.get("name") for f in _read(r / "library.json", {}).get("folders", [])}
+        data = r / DATA / "papers"
+        n = 0
+        for d in list(old.iterdir()):
+            if not (d / "paper.pdf").exists():
+                continue
+            meta = _read(d / "paper.json", {})
+            folder = names.get(meta.pop("folder", None) or "")
+            where = r / safe_name(folder) if folder else r
+            where.mkdir(parents=True, exist_ok=True)
+            title = safe_name(meta.get("title") or Path(meta.get("file") or d.name).stem)
+            pdf = _unique(where / f"{title}.pdf")
+            shutil.move(str(d / "paper.pdf"), str(pdf))
+            meta["pdf"] = pdf.relative_to(r).as_posix()
+            if (d / "supp.pdf").exists():
+                supp = _unique(where / f"{title}{SUPP_SUFFIX}.pdf")
+                shutil.move(str(d / "supp.pdf"), str(supp))
+                meta["supp_file"] = supp.relative_to(r).as_posix()
+                meta["supp_sha"] = _file_sha(supp)
+            meta["named"] = title
+            target = data / d.name
+            target.mkdir(parents=True, exist_ok=True)
+            for f in d.iterdir():
+                if f.name != "paper.json":
+                    shutil.move(str(f), str(target / f.name))
+            _write(target / "paper.json", meta)
+            shutil.rmtree(d, ignore_errors=True)
+            n += 1
+        for f in names.values():                       # empty folders stay folders
+            if f:
+                (r / safe_name(f)).mkdir(exist_ok=True)
+        for a, b in (("thumbs", "thumbs"), (".trash", "trash")):
+            if (r / a).is_dir():
+                (r / DATA / b).mkdir(parents=True, exist_ok=True)
+                for f in (r / a).iterdir():
+                    if not (r / DATA / b / f.name).exists():
+                        shutil.move(str(f), str(r / DATA / b / f.name))
+                shutil.rmtree(r / a, ignore_errors=True)
+        if (r / "library.json").exists():
+            shutil.move(str(r / "library.json"), str(r / DATA / "library-v1.json"))
+        try:
+            old.rmdir()
+        except OSError:
+            pass
+        return n
+
+
+# ---------------------------------------------------------------------------- papers
+
+def paper_dir(key: str) -> Path:
+    """The app's data about a paper (notes, review, teaser, ...)."""
+    return root() / DATA / "papers" / key
+
+
+def info(key: str) -> dict:
+    return _read(paper_dir(key) / "paper.json", {})
+
+
+def _save_info(key: str, d: dict) -> None:
+    _write(paper_dir(key) / "paper.json", d)
+    _invalidate_index()
+
+
+def details(key: str) -> dict:
+    """For the library's preview: the paper's abstract (read from its PDF once, then kept in paper.json)."""
+    i = info(key)
+    if "abstract" not in i:
+        from . import abstracts
+        data = pdf(key)
+        text = None
+        try:
+            text = abstracts.from_pdf(data) if data else None
+        except Exception:
+            text = None
+        if data:                       # also when none was found, so the PDF isn't read again each time
+            i = info(key)
+            i["abstract"] = text
+            try:
+                _save_info(key, i)
+            except OSError:
+                pass
+    return {"abstract": i.get("abstract"), "arxiv": i.get("arxiv"), "venue_full": i.get("venue_full"),
+            "source": i.get("source")}
+
+
+def pdf_path(key: str) -> Path | None:
+    """Where the paper's PDF is (found again by content if it was moved or renamed outside the app)."""
+    rel = info(key).get("pdf")
+    if rel and (root() / rel).exists():
+        return root() / rel
+    _relocate()
+    rel = info(key).get("pdf")
+    return root() / rel if rel and (root() / rel).exists() else None
+
+
+def supp_path(key: str) -> Path | None:
+    i = info(key)
+    rel = i.get("supp_file")
+    if rel and (root() / rel).exists():
+        return root() / rel
+    if rel or i.get("supp"):
+        _relocate()
+        rel = info(key).get("supp_file")
+        return root() / rel if rel and (root() / rel).exists() else None
+    return None
+
+
+_last_scan = 0.0
+
+
+def _relocate(force: bool = False) -> None:
+    """Find PDFs that are no longer where the library expects them (moved or renamed in Explorer,
+    Finder, ...) by their content. At most every few seconds."""
+    global _last_scan
+    if not force and time.time() - _last_scan < 5:
+        return
+    _last_scan = time.time()
+    r = root()
+    base = r / DATA / "papers"
+    if not base.exists():
+        return
+    want: dict[str, tuple[str, str]] = {}          # sha -> (key, field) of files that went missing
+    known: set[str] = set()
+    for d in base.iterdir():
+        m = _read(d / "paper.json", {})
+        for field, sha in (("pdf", d.name), ("supp_file", m.get("supp_sha"))):
+            rel = m.get(field)
+            if rel and (r / rel).exists():
+                known.add(rel)
+            elif sha and (rel or field == "pdf"):
+                want[sha] = (d.name, field)
+    if not want:
+        return
+    for p in r.rglob("*.pdf"):
+        rel = p.relative_to(r).as_posix()
+        if rel.startswith(DATA + "/") or rel in known:
+            continue
+        sha = _file_sha(p)
+        if sha in want:
+            key, field = want.pop(sha)
+            with _lock:
+                m = info(key)
+                m[field] = rel
+                _save_info(key, m)
+            if not want:
+                break
+
+
+def find_ref(ref_key: str) -> str | None:
+    """The saved paper that is this cited paper (by its reference key), if any."""
+    base = root() / DATA / "papers"
+    for d in base.iterdir() if base.exists() else []:
+        if _read(d / "paper.json", {}).get("ref_key") == ref_key and pdf_path(d.name) is not None:
+            return d.name
+    return None
+
+
+def has(key: str) -> bool:
+    return (paper_dir(key) / "paper.json").exists() and pdf_path(key) is not None
+
+
+class _Index:
+    """Finds the saved paper that a reference is: by its reference key, arXiv ID, title, or a title
+    that differs only slightly (most words shared and nearly the same text)."""
+
+    def __init__(self, papers: list[dict]):
+        self.by_arxiv, self.by_ref, self.by_title, self.words = {}, {}, {}, []
+        for p in papers:
+            i = info(p["key"])
+            if i.get("arxiv"):
+                self.by_arxiv[_bare(i["arxiv"])] = p["key"]
+            if i.get("ref_key"):
+                self.by_ref[i["ref_key"]] = p["key"]
+            for t in {p["title"], i.get("title")}:
+                nt = resolver.norm_title(t)
+                if nt:
+                    self.by_title[nt] = p["key"]
+                    self.words.append((p["key"], t, _words(t)))
+
+    def find(self, ref_key: str | None, arxiv: str | None, titles) -> str | None:
+        if arxiv and _bare(arxiv) in self.by_arxiv:
+            return self.by_arxiv[_bare(arxiv)]
+        if ref_key and ref_key in self.by_ref:
+            return self.by_ref[ref_key]
+        titles = [t for t in titles if t]
+        for t in titles:
+            nt = resolver.norm_title(t)
+            if nt in self.by_title:
+                return self.by_title[nt]
+        for t in titles:
+            w = _words(t)
+            if len(w) < 3:
+                continue
+            for k, title, lw in self.words:
+                if len(w & lw) / max(1, len(w | lw)) >= 0.6 and resolver.title_sim(t, title) >= 0.9:
+                    return k
+        return None
+
+
+def _bare(arxiv: str) -> str:
+    return re.sub(r"v\d+$", "", arxiv.strip())
+
+
+def cited_by(key: str | None, arxiv: str | None, titles) -> list[dict]:
+    """The saved papers whose reference lists contain this paper, with how often each cites it."""
+    titles = [t for t in titles if t]
+    me = _Index([])
+    if arxiv:
+        me.by_arxiv[_bare(arxiv)] = "me"
+    for t in titles:
+        nt = resolver.norm_title(t)
+        if nt:
+            me.by_title[nt] = "me"
+            me.words.append(("me", t, _words(t)))
+    if key:
+        rk = info(key).get("ref_key")
+        if rk:
+            me.by_ref[rk] = "me"
+    out = []
+    for p in listing()["papers"]:
+        if p["key"] == key:
+            continue
+        c = _read(paper_dir(p["key"]) / "cites.json", None)
+        if not c:
+            continue
+        refs = c.get("refs", [])
+        metas = resolver.CACHE.get_many("meta:" + r["key"] for r in refs)
+        for r in refs:
+            meta = metas.get("meta:" + r["key"]) or {}
+            if me.find(r["key"], r.get("arxiv") or meta.get("arxiv"), (meta.get("title"), r.get("title"))):
+                out.append({"key": p["key"], "title": p["title"], "venue": p.get("venue"), "year": p.get("year"),
+                            "authors": p.get("authors") or [], "teaser": p.get("teaser"), "added": p.get("added"),
+                            "n": r.get("n") or 0})
+                break
+    return out
+
+
+_index_memo: tuple[float, _Index] | None = None
+INDEX_TTL = 60
+
+
+def _invalidate_index() -> None:
+    global _index_memo
+    _index_memo = None
+
+
+def match(ref_key: str | None = None, arxiv: str | None = None, titles=()) -> str | None:
+    """The saved paper that a cited paper is, if any (see _Index)."""
+    global _index_memo
+    if not _index_memo or time.time() - _index_memo[0] > INDEX_TTL:
+        _index_memo = (time.time(), _Index(listing()["papers"]))
+    k = _index_memo[1].find(ref_key, arxiv, titles)
+    return k if k and has(k) else None
+
+
+def update(key: str, **fields) -> None:
+    """Change what the library knows about a paper; a new title renames its PDF (and supplement)."""
+    with _lock:
+        d = info(key)
+        title = fields.get("title")
+        d.update({k: v for k, v in fields.items() if v is not None})
+        _save_info(key, d)
+        if title and safe_name(title) != d.get("named"):
+            _rename_files(key, safe_name(title))
+
+
+def set_reading(key: str, on: bool) -> None:
+    """Put a paper on the reading list (with the time it was put there) or take it off."""
+    with _lock:
+        d = info(key)
+        if on:
+            d.setdefault("reading", time.time())
+        else:
+            d.pop("reading", None)
+        _save_info(key, d)
+
+
+def _rename_files(key: str, base: str) -> None:
+    """Name the paper's PDF (and supplement) after its title, in the folder they are in (lock held)."""
+    d = info(key)
+    p = pdf_path(key)
+    if p is None:
+        return
+    try:
+        to = _unique(p.with_name(f"{base}.pdf"), own=p)
+        if to != p:
+            os.replace(p, to)
+        d["pdf"] = _rel(to)
+        s = supp_path(key)
+        if s is not None:
+            st = _unique(to.with_name(f"{base}{SUPP_SUFFIX}.pdf"), own=s)
+            if st != s:
+                os.replace(s, st)
+            d["supp_file"] = _rel(st)
+        d["named"] = base
+    except OSError:
+        pass                     # e.g. the file is open elsewhere; keep its name
+    _save_info(key, d)
+
+
+def add(key: str, pdf: bytes, name: str, source: str | None = None, ref_key: str | None = None,
+        touch: bool = True) -> bool:
+    """Put a paper into the library (once): its PDF goes into the library folder, named after the
+    file name until its title is known. Returns True if it was new."""
+    with _lock:
+        cur = info(key)
+        new = pdf_path(key) is None
+        now = time.time()
+        if new:
+            stem = Path(name).stem if name.lower().endswith(".pdf") else name
+            base = safe_name(cur.get("title") or stem)
+            p = _unique(root() / f"{base}.pdf")
+            _write_bytes(p, pdf)
+            cur.update(pdf=_rel(p), named=base)
+            d = paper_dir(key)
+            # notes and review written before the library existed
+            for legacy, fname in ((LEGACY_NOTES, "notes.json"), (LEGACY_REVIEWS, "review.json")):
+                f = legacy / f"{key}.json"
+                if f.exists() and not (d / fname).exists():
+                    d.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(f, d / fname)
+        cur.update({"key": key, "title": cur.get("title") or name, "file": cur.get("file") or name,
+                    "source": cur.get("source") or source, "added": cur.get("added") or now,
+                    "opened": now if touch else cur.get("opened") or now})
+        if ref_key and not cur.get("ref_key"):
+            cur["ref_key"] = ref_key           # a cited paper: its reference key, to recognise it in other papers
+        _save_info(key, cur)
+    if new or not (paper_dir(key) / "teaser.jpg").exists():
+        threading.Thread(target=_make_teaser, args=(key, pdf), daemon=True).start()
+    return new
+
+
+def _make_teaser(key: str, pdf: bytes) -> None:
+    from .teaser import extract_teaser
+    try:
+        res = extract_teaser(pdf)
+        if res:
+            _write_bytes(paper_dir(key) / "teaser.jpg", res[0])
+    except Exception:
+        pass
+
+
+def _read_file(p: Path | None) -> bytes | None:
+    """A file's bytes; a sync client (OneDrive) may hold a file it is uploading for a few seconds."""
+    if p is None:
+        return None
+    for attempt in range(15):
+        try:
+            return p.read_bytes()
+        except PermissionError:
+            if attempt == 14:
+                raise
+            time.sleep(min(1.0, 0.2 * (attempt + 1)))
+
+
+def pdf(key: str) -> bytes | None:
+    return _read_file(pdf_path(key))
+
+
+def supp_pdf(key: str) -> bytes | None:
+    p = supp_path(key)
+    try:
+        return _read_file(p)
+    except OSError:
+        return None
+
+
+def set_supp(key: str, data: bytes, name: str, pages: int) -> None:
+    """Supplementary material, next to the paper's PDF as "<title> - Supplementary.pdf"."""
+    with _lock:
+        old = supp_path(key)
+        if old is not None:
+            _to_trash(old, f"{key}-supp")
+        p = pdf_path(key)
+        base = info(key).get("named") or (p.stem if p else key)
+        to = _unique((p.parent if p else root()) / f"{base}{SUPP_SUFFIX}.pdf")
+        _write_bytes(to, data)
+        d = info(key)
+        d.update(supp_file=_rel(to), supp_sha=_sha(data),
+                 supp={"name": name, "pages": pages, "added": time.time()}, modified=time.time())
+        _save_info(key, d)
+
+
+def remove_supp(key: str) -> None:
+    with _lock:
+        p = supp_path(key)
+        if p is not None:
+            _to_trash(p, f"{key}-supp")
+        d = info(key)
+        for k in ("supp", "supp_file", "supp_sha"):
+            d.pop(k, None)
+        _save_info(key, d)
+
+
+def _to_trash(path: Path, name: str) -> None:
+    trash = root() / DATA / "trash" / f"{name}-{int(time.time())}{path.suffix}"
+    trash.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(path), str(trash))
+
+
+def remove(key: str) -> None:
+    """Out of the library, into .paper-map/trash (nothing is deleted)."""
+    _invalidate_index()
+    with _lock:
+        trash = root() / DATA / "trash" / f"{key}-{int(time.time())}"
+        trash.mkdir(parents=True, exist_ok=True)
+        for p in (pdf_path(key), supp_path(key)):
+            if p is not None:
+                shutil.move(str(p), str(trash / p.name))
+        d = paper_dir(key)
+        if d.exists():
+            shutil.move(str(d), str(trash / "data"))
+
+
+# ---------------------------------------------------------------------------- notes and review
+
+def notes(key: str) -> list:
+    data = _read(paper_dir(key) / "notes.json", None)
+    if data is None:
+        data = _read(LEGACY_NOTES / f"{key}.json", [])
+    return data if isinstance(data, list) else []
+
+
+HISTORY_KEEP = 50          # earlier versions kept per paper and kind
+HISTORY_EVERY = 600.0      # seconds between routine copies
+
+
+def _history(key: str, kind: str, old, risky: bool) -> None:
+    """Keep the version about to be replaced in .paper-map/papers/<key>/history/: always when
+    something is being removed (risky), else at most every HISTORY_EVERY seconds."""
+    if not old:
+        return
+    hist = paper_dir(key) / "history"
+    olds = sorted(hist.glob(f"{kind}-*.json")) if hist.exists() else []
+    if not risky and olds and time.time() - olds[-1].stat().st_mtime < HISTORY_EVERY:
+        return
+    if olds and _read(olds[-1], None) == old:
+        return
+    _write(hist / f"{kind}-{time.strftime('%Y%m%d-%H%M%S')}.json", old)
+    for f in olds[:max(0, len(olds) + 1 - HISTORY_KEEP)]:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+
+def save_notes(key: str, data: list) -> None:
+    old = _read(paper_dir(key) / "notes.json", [])
+    gone = {n.get("id") for n in old if isinstance(n, dict)} - {n.get("id") for n in data if isinstance(n, dict)}
+    _history(key, "notes", old, bool(gone))
+    _write(paper_dir(key) / "notes.json", data)
+    update(key, modified=time.time())
+
+
+def review(key: str) -> dict:
+    data = _read(paper_dir(key) / "review.json", None)
+    if data is None:
+        data = _read(LEGACY_REVIEWS / f"{key}.json", {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_review(key: str, data: dict) -> None:
+    old = _read(paper_dir(key) / "review.json", {})
+    of, nf = old.get("fields") or {}, data.get("fields") or {}
+    shrunk = any(len(str(nf.get(k) or "")) < len(str(v or "")) - 40 or (v and not nf.get(k)) for k, v in of.items())
+    _history(key, "review", old if any(str(v).strip() for v in of.values()) else None, shrunk)
+    _write(paper_dir(key) / "review.json", data)
+    update(key, modified=time.time())
+
+
+# ---------------------------------------------------------------------------- library-wide settings
+# Note colours and their category names belong to the library (so they come along to another computer),
+# kept in .paper-map/settings.json.
+
+def prefs() -> dict:
+    return _read(root() / DATA / "settings.json", {})
+
+
+def save_prefs(changes: dict) -> dict:
+    with _lock:
+        d = prefs()
+        d.update({k: v for k, v in changes.items() if k in ("note_categories", "note_colors")})
+        _write(root() / DATA / "settings.json", d)
+        return d
+
+
+# ---------------------------------------------------------------------------- folders
+# A folder of the library is a folder of the library folder; its id is its path there ("" = none).
+
+def _folder_dir(fid: str) -> Path:
+    r = root()
+    p = (r / fid).resolve() if fid else r
+    if fid and (p == r.resolve() or r.resolve() not in p.parents or fid.split("/")[0].startswith(".")):
+        raise ValueError("Unknown folder.")
+    return p
+
+
+def folders(papers: list[dict] | None = None) -> list[dict]:
+    r = root()
+    ids = {f.name for f in r.iterdir() if f.is_dir() and not f.name.startswith(".")} if r.exists() else set()
+    for p in papers or []:
+        if p.get("folder"):
+            ids.add(p["folder"])
+    return [{"id": i, "name": i} for i in sorted(ids, key=str.lower)]
+
+
+def create_folder(name: str) -> str:
+    with _lock:
+        base = safe_name(name, 80)
+        p, i = root() / base, 2
+        while p.exists():
+            p = root() / f"{base} ({i})"
+            i += 1
+        p.mkdir(parents=True)
+        return p.name
+
+
+def rename_folder(fid: str, name: str) -> str:
+    """Rename a folder on disk (and remember where its papers are now). Returns its new id."""
+    with _lock:
+        src = _folder_dir(fid)
+        new = safe_name(name, 80)
+        dst = src.with_name(new)
+        if dst == src or new == src.name:
+            return fid
+        if dst.exists() and not _same(dst, src):
+            raise ValueError(f"There is already a folder named “{new}”.")
+        os.replace(src, dst)
+        nid = _rel(dst)
+        base = root() / DATA / "papers"
+        for d in base.iterdir() if base.exists() else []:
+            m = _read(d / "paper.json", {})
+            changed = False
+            for field in ("pdf", "supp_file"):
+                rel = m.get(field) or ""
+                if rel.startswith(fid + "/"):
+                    m[field] = nid + rel[len(fid):]
+                    changed = True
+            if changed:
+                _write(d / "paper.json", m)
+        return nid
+
+
+def move(key: str, fid: str) -> None:
+    """Move a paper (and its supplement) into a folder ("" = the library folder itself)."""
+    with _lock:
+        where = _folder_dir(fid)
+        where.mkdir(parents=True, exist_ok=True)
+        d = info(key)
+        for field in ("pdf", "supp_file"):
+            p = pdf_path(key) if field == "pdf" else supp_path(key)
+            if p is None or p.parent == where:
+                continue
+            to = _unique(where / p.name)
+            shutil.move(str(p), str(to))
+            d[field] = _rel(to)
+        _save_info(key, d)
+
+
+def delete_folder(fid: str) -> bool:
+    """Remove a folder: its papers go to the library folder itself; the folder on disk is deleted
+    if nothing else is left in it. Returns whether it was."""
+    with _lock:
+        src = _folder_dir(fid)
+        for p in listing()["papers"]:
+            if p.get("folder") == fid:
+                move(p["key"], "")
+        return _rmdir(src)
+
+
+def _rmdir(path: Path) -> bool:
+    """Delete an empty folder. Sync clients (OneDrive) mark their folders read-only, which Windows
+    refuses to delete, and may hold one for a moment after files were moved out of it."""
+    for attempt in range(10):
+        if not path.exists():
+            return True
+        if any(path.iterdir()):
+            return False
+        try:
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)     # clears the read-only flag
+            path.rmdir()
+            return True
+        except OSError:
+            time.sleep(0.3 * (attempt + 1))
+    return False
+
+
+# ---------------------------------------------------------------------------- venue, year, authors
+
+META_V = 1
+_meta_busy: set[str] = set()
+_meta_lock = threading.Lock()
+
+
+def fill_meta(key: str, data: bytes | None = None, title: str | None = None, known: dict | None = None) -> None:
+    """Find a saved paper's venue, year and authors (see papermeta.py) and keep them with it. known:
+    what the citing paper's lookup found (for a cited paper), used where the PDF says less."""
+    from . import papermeta
+    with _meta_lock:
+        if key in _meta_busy:
+            return
+        _meta_busy.add(key)
+    try:
+        data = data or pdf(key)
+        if not data:
+            return
+        found = papermeta.detect(data, title or info(key).get("title"))
+        aid = found["arxiv"] or _arxiv_id(info(key).get("source"))
+        if found["venue"] in (None, "arXiv") and aid:          # the authors' arXiv note, e.g. "Proc. VISAPP 2025"
+            note = resolver.arxiv_notes([aid]).get(aid)
+            if note and note.get("venue"):
+                found["venue"], found["year"] = note["venue"], note.get("year") or found["year"]
+        known = known or info(key).get("known") or {}
+        if known:
+            if not found["authors"] and known.get("authors"):
+                found["authors"] = known["authors"]
+            if known.get("venue") and found["venue"] in (None, "arXiv"):      # e.g. the ECCV version of a preprint
+                found["venue"] = known["venue"]
+                found["year"] = known.get("year") or found["year"]
+            found["year"] = found["year"] or known.get("year")
+        with _lock:
+            d = info(key)
+            if not d:
+                return
+            if known:
+                d["known"] = known
+            d.update(authors=found["authors"], venue=found["venue"], year=found["year"],
+                     review_copy=found["review_copy"], arxiv=found["arxiv"], meta_v=META_V)
+            _save_info(key, d)
+    except Exception:
+        import traceback
+        traceback.print_exc()
+    finally:
+        with _meta_lock:
+            _meta_busy.discard(key)
+
+
+def _arxiv_id(text: str | None) -> str | None:
+    m = re.search(r"(\d{4}\.\d{4,5})", text or "")
+    return m.group(1) if m else None
+
+
+def _check_notes(keys: list[str]) -> None:
+    """Saved papers known only as preprints: ask arXiv (all at once) whether a venue is noted."""
+    ids = {k: info(k).get("arxiv") or _arxiv_id(info(k).get("source")) for k in keys}
+    notes = resolver.arxiv_notes([a for a in ids.values() if a])
+    for k, aid in ids.items():
+        note = notes.get(aid) if aid else None
+        with _lock:
+            d = info(k)
+            if not d or d.get("venue") not in (None, "arXiv"):
+                continue
+            if note and note.get("venue"):
+                d.update(venue=note["venue"], year=note.get("year") or d.get("year"))
+            if note is not None or not aid:      # arXiv answered, or there is nothing to ask
+                d["note_checked"] = time.time()
+            _save_info(k, d)
+
+
+def _fill_missing(keys: list[str], notes: list[str] | None = None) -> None:
+    for k in keys:
+        fill_meta(k)
+    if notes:
+        _check_notes(notes)
+
+
+_filler: threading.Thread | None = None
+
+
+# ---------------------------------------------------------------------------- listing
+
+def listing() -> dict:
+    papers = []
+    base = root() / DATA / "papers"
+    if base.exists():
+        if any((d / "paper.json").exists() and not (root() / (_read(d / "paper.json", {}).get("pdf") or "-")).exists()
+               for d in base.iterdir()):
+            _relocate()
+        for d in base.iterdir():
+            i = _read(d / "paper.json", {})
+            rel = i.get("pdf")
+            if not rel or not (root() / rel).exists():
+                continue
+            n = [x for x in _read(d / "notes.json", []) if isinstance(x, dict) and (x.get("text") or "").strip()]
+            r = _read(d / "review.json", {}).get("fields", {})
+            folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
+            papers.append({
+                "key": d.name, "title": i.get("title") or d.name, "file": i.get("file"), "source": i.get("source"),
+                "path": rel, "folder": folder, "added": i.get("added"), "opened": i.get("opened"),
+                "modified": i.get("modified"), "pages": i.get("pages"),
+                "teaser": (d / "teaser.jpg").exists(), "notes": len(n),
+                "supp": i.get("supp") if i.get("supp_file") and (root() / i["supp_file"]).exists() else None,
+                "review": sum(1 for v in r.values() if str(v).strip()),
+                "authors": i.get("authors") or [], "venue": i.get("venue"), "year": i.get("year"),
+                "arxiv": i.get("arxiv"), "reading": i.get("reading"),
+                "meta": i.get("meta_v") == META_V,
+                "cached": (d / "cache.json").exists(),
+            })
+    # papers saved before venue and authors were kept (or whose lookup is still running): in the background
+    global _filler
+    missing = [p["key"] for p in papers if not p["meta"] and not str(p["title"]).lower().endswith(".pdf")]
+    preprints = [p["key"] for p in papers if p["meta"] and p["venue"] in (None, "arXiv")
+                 and time.time() - (info(p["key"]).get("note_checked") or 0) > resolver.NOTE_RECHECK]
+    if (missing or preprints) and not (_filler and _filler.is_alive()):
+        _filler = threading.Thread(target=_fill_missing, args=(missing, preprints), daemon=True)
+        _filler.start()
+    return {"root": str(root()), "folders": folders(papers), "papers": papers, "pending": bool(missing)}
+
+
+# ---------------------------------------------------------------------------- citation map
+# For the library's map view: which saved papers cite which, and how often. Each paper keeps the list of
+# its references with the number of in-text citations ("Cited 3x in this paper") in cites.json.
+
+CITES_V = 1
+
+
+def save_cites(key: str, references: list[dict], citations: list[dict]) -> None:
+    if not (paper_dir(key) / "paper.json").exists():
+        return
+    counts: dict[int, int] = {}
+    for c in citations:
+        counts[c.get("ref")] = counts.get(c.get("ref"), 0) + 1
+    refs = []
+    for r in references:
+        refs.append({"key": resolver.ref_key(r), "title": r.get("title") or "", "arxiv": r.get("arxiv"),
+                     "n": counts.get(r.get("idx"), 0)})
+    _write(paper_dir(key) / "cites.json", {"v": CITES_V, "refs": refs})
+
+
+_cites_thread: threading.Thread | None = None
+_graph_memo: tuple | None = None      # (signature, time, edges): the links only change with the papers
+GRAPH_TTL = 600                       # or when cited papers get looked up: worked out again after this
+
+
+def _index_missing(keys: list[str]) -> None:
+    """Read the references of saved papers that have no citation index yet (one at a time)."""
+    from .pdfparse import parse_pdf
+    for k in keys:
+        try:
+            if (paper_dir(k) / "cites.json").exists():
+                continue
+            data = pdf(k)
+            if not data:
+                continue
+            p = parse_pdf(data)
+            save_cites(k, p.references, p.citations)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            try:      # don't try this paper again and again
+                _write(paper_dir(k) / "cites.json", {"v": CITES_V, "refs": [], "failed": True})
+            except OSError:
+                pass
+
+
+def _words(t: str) -> set[str]:
+    return {w for w in resolver.norm_title(t).split() if len(w) > 2}
+
+
+def graph() -> dict:
+    """Nodes are the saved papers; an edge joins two of them when one cites the other, weighted by
+    how often (in-text citations, both directions added up)."""
+    global _cites_thread, _graph_memo
+    papers = listing()["papers"]
+    sig = []
+    for p in papers:
+        try:
+            m = (paper_dir(p["key"]) / "cites.json").stat().st_mtime_ns
+        except OSError:
+            m = None
+        sig.append((p["key"], p["title"], m))
+    sig = tuple(sig)
+    if _graph_memo and _graph_memo[0] == sig and time.time() - _graph_memo[1] < GRAPH_TTL:
+        return {"papers": papers, "edges": _graph_memo[2], "pending": 0}
+    index = _Index(papers)
+
+    cites = {p["key"]: _read(paper_dir(p["key"]) / "cites.json", None) for p in papers}
+    metas = resolver.CACHE.get_many("meta:" + r["key"] for c in cites.values() if c for r in c.get("refs", []))
+
+    def find(ref: dict) -> str | None:
+        meta = metas.get("meta:" + ref["key"]) or {}
+        return index.find(ref["key"], ref.get("arxiv") or meta.get("arxiv"), (meta.get("title"), ref.get("title")))
+
+    edges: dict[tuple[str, str], dict] = {}
+    missing = []
+    for p in papers:
+        c = cites[p["key"]]
+        if c is None:
+            missing.append(p["key"])
+            continue
+        seen = set()
+        for ref in c.get("refs", []):
+            t = find(ref)
+            if not t or t == p["key"] or t in seen:
+                continue
+            seen.add(t)
+            a, b = sorted((p["key"], t))
+            e = edges.setdefault((a, b), {"a": a, "b": b, "w": 0, "cites": []})
+            n = ref.get("n") or 0
+            e["w"] += max(n, 0.5)            # listed in the bibliography only: a weak link
+            e["cites"].append({"from": p["key"], "to": t, "n": n})
+    if missing and not (_cites_thread and _cites_thread.is_alive()):
+        _cites_thread = threading.Thread(target=_index_missing, args=(missing,), daemon=True)
+        _cites_thread.start()
+    out = list(edges.values())
+    if not missing:
+        _graph_memo = (sig, time.time(), out)
+    return {"papers": papers, "edges": out, "pending": len(missing)}
+
+
+# ---------------------------------------------------------------------------- cited papers' cache
+
+def save_cache(key: str, ref_keys: list[str]) -> None:
+    """Snapshot what the local cache knows about a paper's references (lookups, abstracts, teaser
+    images), so another computer can show them without looking anything up again."""
+    if not (paper_dir(key) / "paper.json").exists():
+        return
+    entries = _read(paper_dir(key) / "cache.json", {})
+    thumbs = root() / DATA / "thumbs"
+    for rk in ref_keys:
+        e = entries.get(rk, {})
+        for kind in ("meta", "abs", "nothumb"):
+            v = resolver.CACHE.get(f"{kind}:{rk}")
+            if v is not None:
+                e[kind] = v
+        t = resolver.thumb_path(rk)
+        if t.exists() and not (thumbs / t.name).exists():
+            try:
+                _write_bytes(thumbs / t.name, t.read_bytes())
+            except OSError:
+                pass
+        if e:
+            entries[rk] = e
+    _write(paper_dir(key) / "cache.json", entries)
+
+
+def load_cache(key: str) -> int:
+    """Fill the local cache from a paper's snapshot (entries this computer lacks). Returns how many."""
+    entries = _read(paper_dir(key) / "cache.json", {})
+    thumbs = root() / DATA / "thumbs"
+    n = 0
+    for rk, e in entries.items():
+        for kind in ("meta", "abs", "nothumb"):
+            if kind in e and resolver.CACHE.get(f"{kind}:{rk}") is None:
+                resolver.CACHE.put(f"{kind}:{rk}", e[kind])
+                n += 1
+        t = resolver.thumb_path(rk)
+        src = thumbs / t.name
+        if not t.exists() and src.exists():
+            try:
+                shutil.copy2(src, t)
+                n += 1
+            except OSError:
+                pass
+    return n

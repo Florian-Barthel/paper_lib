@@ -1,0 +1,12 @@
+# environment and caches
+.venv/
+.cache/
+__pycache__/
+*.pyc
+
+# papers: never commit PDFs (e.g. confidential review copies)
+*.pdf
+
+# local tool settings
+.claude/
+.env
