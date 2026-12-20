@@ -251,18 +251,48 @@ def cloud_suggestions() -> list[dict]:
     return out
 
 
+_TK_DIALOG = """
+import sys, tkinter
+from tkinter import filedialog
+tk = tkinter.Tk()
+tk.withdraw()
+tk.attributes("-topmost", True)
+p = filedialog.askdirectory(parent=tk, title="Choose the Paper Lib library folder",
+                            initialdir=sys.argv[1], mustexist=False)
+tk.destroy()
+print(p or "", end="")
+"""
+
+_MAC_DIALOG = """
+on run argv
+  try
+    set f to choose folder with prompt "Choose the Paper Lib library folder" default location (POSIX file (item 1 of argv))
+    return POSIX path of f
+  on error number -128
+    return ""
+  end try
+end run
+"""
+
+
 def browse_folder(initial: str | None = None) -> str | None:
-    """A native folder dialog on this computer (the app runs locally)."""
-    import tkinter
-    from tkinter import filedialog
-    tk = tkinter.Tk()
-    tk.withdraw()
-    tk.attributes("-topmost", True)
-    try:
-        path = filedialog.askdirectory(parent=tk, title="Choose the Paper Lib library folder",
-                                       initialdir=initial or str(Path.home()), mustexist=False)
-    finally:
-        tk.destroy()
+    """A native folder dialog on this computer (the app runs locally).
+    It runs in its own process: the server answers requests on worker threads, and on macOS a Tk
+    window made off the main thread deadlocks while holding the GIL, which froze the whole server."""
+    import subprocess
+    start = Path(initial).expanduser() if initial else Path.home()
+    while not start.is_dir() and start != start.parent:      # the dialog needs a folder that exists
+        start = start.parent
+    if not start.is_dir():
+        start = Path.home()
+    if sys.platform == "darwin":
+        cmd = ["osascript", "-e", _MAC_DIALOG, str(start)]
+    else:
+        cmd = [sys.executable, "-c", _TK_DIALOG, str(start)]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.strip() or f"the dialog exited with code {r.returncode}")
+    path = r.stdout.strip()
     return str(Path(path)) if path else None
 
 
