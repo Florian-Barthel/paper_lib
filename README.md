@@ -39,8 +39,8 @@ dependencies by itself, so no separate Python installation is needed.
 2. Get the code:
 
    ```bash
-   git clone https://github.com/Florian-Barthel/paper-map.git
-   cd paper-map
+   git clone https://github.com/Florian-Barthel/paper_lib.git
+   cd paper_lib
    ```
 
 3. Start it (the first start downloads Python and the dependencies into `.venv`, which takes a minute):
