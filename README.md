@@ -2,13 +2,15 @@
 
 **TL;DR:** a paper reader and library for visual people.
 
-Drop a research paper PDF (CVPR, ICCV, ECCV, NeurIPS, ICLR, ICML, arXiv, …) and read it with a small card for every
-work it cites in the margin, next to the line that cites it. Each card shows the cited paper's **teaser image
-(Figure 1)**, **title**, **venue** and **year**.
+Clicking on a reference no longer jumps to the bibliography on the final page: it opens a preview of the paper with
+its teaser and abstract.
 
 <img src="assets/reader.png" width="720" alt="The reader: the paper in the middle, a card for every cited work in the margin, and a cited paper's details in the side panel">
 
 *The reader, with a cited paper open in the side panel.*
+
+I never remember a paper's title, but I always remember its teaser image. That is why every paper in the library is
+saved with a small teaser thumbnail.
 
 <img src="assets/library-grid.png" width="720" alt="The library in grid view: folders as coloured areas, each paper with its Figure 1">
 
