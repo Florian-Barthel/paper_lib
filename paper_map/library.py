@@ -7,6 +7,7 @@ paper is a PDF named after its title. The app's own data sits in one hidden-ish 
     CVPR Reviews/                              a folder of the library
       Some Paper Title.pdf                     a paper
       Some Paper Title - Supplementary.pdf     its supplementary material
+      Diffusion/                               a folder inside it (a sub-folder), with papers of its own
     Another Paper Title.pdf                    a paper in no folder ("Unsorted")
     .paper-map/
       papers/<key>/paper.json      title, where its PDF (and supplement) are, source, dates
@@ -819,23 +820,52 @@ def _folder_dir(fid: str) -> Path:
 
 
 def folders(papers: list[dict] | None = None) -> list[dict]:
+    """Every folder of the library, sub-folders included (a folder inside another one): id = its path,
+    name = its own name, parent = the id of the folder it is in ("" = the library folder itself)."""
     r = root()
-    ids = {f.name for f in r.iterdir() if f.is_dir() and not f.name.startswith(".")} if r.exists() else set()
+    ids: set[str] = set()
+    if r.exists():
+        for dirpath, dirs, _files in os.walk(r):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for d in dirs:
+                ids.add(_rel(Path(dirpath) / d))
     for p in papers or []:
         if p.get("folder"):
             ids.add(p["folder"])
-    return [{"id": i, "name": i} for i in sorted(ids, key=str.lower)]
+    for i in list(ids):                       # a folder holding only a sub-folder is a folder too
+        while "/" in i:
+            i = i.rsplit("/", 1)[0]
+            ids.add(i)
+    return [{"id": i, "name": i.rsplit("/", 1)[-1], "parent": i.rsplit("/", 1)[0] if "/" in i else ""}
+            for i in sorted(ids, key=str.lower)]
 
 
-def create_folder(name: str) -> str:
+def create_folder(name: str, parent: str = "") -> str:
+    """A new folder, in the library folder or (parent) inside another folder. Returns its id."""
     with _lock:
         base = safe_name(name, 80)
-        p, i = root() / base, 2
+        where = _folder_dir(parent)
+        p, i = where / base, 2
         while p.exists():
-            p = root() / f"{base} ({i})"
+            p = where / f"{base} ({i})"
             i += 1
         p.mkdir(parents=True)
-        return p.name
+        return _rel(p)
+
+
+def _repoint(old: str, new: str) -> None:
+    """A folder moved from old to new (ids): the papers in it (and in its sub-folders) are there now."""
+    base = root() / DATA / "papers"
+    for d in base.iterdir() if base.exists() else []:
+        m = _read(d / "paper.json", {})
+        changed = False
+        for field in ("pdf", "supp_file"):
+            rel = m.get(field) or ""
+            if rel.startswith(old + "/"):
+                m[field] = new + rel[len(old):]
+                changed = True
+        if changed:
+            _write(d / "paper.json", m)
 
 
 def rename_folder(fid: str, name: str) -> str:
@@ -850,17 +880,7 @@ def rename_folder(fid: str, name: str) -> str:
             raise ValueError(f"There is already a folder named “{new}”.")
         os.replace(src, dst)
         nid = _rel(dst)
-        base = root() / DATA / "papers"
-        for d in base.iterdir() if base.exists() else []:
-            m = _read(d / "paper.json", {})
-            changed = False
-            for field in ("pdf", "supp_file"):
-                rel = m.get(field) or ""
-                if rel.startswith(fid + "/"):
-                    m[field] = nid + rel[len(fid):]
-                    changed = True
-            if changed:
-                _write(d / "paper.json", m)
+        _repoint(fid, nid)
         return nid
 
 
@@ -881,13 +901,21 @@ def move(key: str, fid: str) -> None:
 
 
 def delete_folder(fid: str) -> bool:
-    """Remove a folder: its papers go to the library folder itself; the folder on disk is deleted
-    if nothing else is left in it. Returns whether it was."""
+    """Remove a folder: its papers and sub-folders go up into the folder it is in (the library folder
+    itself for a top-level one); the folder on disk is deleted if nothing else is left in it.
+    Returns whether it was."""
     with _lock:
         src = _folder_dir(fid)
+        up = fid.rsplit("/", 1)[0] if "/" in fid else ""
         for p in listing()["papers"]:
             if p.get("folder") == fid:
-                move(p["key"], "")
+                move(p["key"], up)
+        for sub in sorted(src.iterdir()) if src.is_dir() else []:
+            if sub.is_dir() and not sub.name.startswith("."):
+                to = _unique(_folder_dir(up) / sub.name)
+                old = _rel(sub)
+                os.replace(sub, to)
+                _repoint(old, _rel(to))
         return _rmdir(src)
 
 

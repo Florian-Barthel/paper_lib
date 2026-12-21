@@ -478,12 +478,10 @@ body.page-open #note-palette, body.page-open #zoom-ui { display: none !important
 .linkbtn:hover { text-decoration: underline; }
 code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; background: #eceef2; padding: 1px 5px; border-radius: 4px; }
 
-.lib-wrap { max-width: 980px; margin: 0 auto; padding: 28px 24px 80px; }
-.lib-head { display: flex; align-items: baseline; gap: 12px; }
-.lib-head h2 { margin: 0; font-size: 22px; }
+.lib-wrap { max-width: 980px; margin: 0 auto; padding: 20px 24px 80px; }
 #lib-count { color: var(--ink-3); font-size: 13px; }
 #lib-new-folder { margin-left: auto; }
-.lib-where { font-size: 12.5px; color: var(--ink-2); margin: 8px 0 22px; }
+
 .lib-empty { color: var(--ink-3); font-size: 14px; }
 .lib-folder { margin-bottom: 22px; border-radius: 12px; padding: 4px; transition: background .15s, box-shadow .15s; }
 .lib-folder.drop { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
@@ -496,6 +494,9 @@ input.lib-folder-name { width: 260px; }
 input.lib-folder-name:hover { border-color: var(--line); }
 input.lib-folder-name:focus { border-color: var(--accent); outline: 2px solid var(--accent-soft); background: #fff; }
 .lib-folder-count { font-size: 12px; color: var(--ink-2); background: #e9ebef; border-radius: 10px; padding: 1px 8px; }
+.lib-folder-add { border: 0; background: none; color: var(--ink-3); font-size: 15px; cursor: pointer; border-radius: 6px; width: 24px; height: 24px; opacity: 0; transition: opacity .12s; }
+.lib-folder-head:hover .lib-folder-add, .lib-folder-add:focus-visible { opacity: 1; }
+.lib-folder-add:hover { background: rgba(0, 0, 0, .06); color: var(--ink); }
 .lib-folder-del { border: 0; background: none; color: var(--ink-3); font-size: 16px; cursor: pointer; border-radius: 6px; width: 24px; height: 24px; }
 .lib-folder-del:hover { background: rgba(0, 0, 0, .06); color: var(--ink); }
 .lib-list { display: flex; flex-direction: column; gap: 8px; }
@@ -554,12 +555,12 @@ body.page-open #viewmode, body.page-open #paper-info, body.page-open #btn-back,
 body.page-open #controls .check, body.page-open #btn-general { display: none !important; }
 body.page-open #controls:not([hidden]) ~ #global-actions { margin-left: 0; }
 body.page-open #controls { margin-left: auto; }
+body.page-library #controls { display: none !important; }
 #btn-to-paper { display: inline-flex; align-items: center; gap: 4px; max-width: 420px; min-width: 0; }
 #btn-to-paper[hidden] { display: none; }
 #to-paper-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 
 /* ------------------------------------------------------------------ library views: list / grid, large / small */
-.lib-head { align-items: center; flex-wrap: wrap; row-gap: 8px; }
 #lib-view { margin-left: auto; }
 #lib-new-folder { margin-left: 4px; }
 .lib-authors { margin-top: 3px; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -638,7 +639,7 @@ body.page-open #btn-save-paper { display: none !important; }
 #lib-body.dragging-paper .lib-new-drop.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 /* grid view: the folders are rectangular regions that together fill the window. Each wants room for
    --cols cards and grows by that share, so every row of regions spans the full width. */
-.lib-wrap.wide { max-width: none; }
+.lib-wrap.wide { max-width: none; padding-top: 0; }
 #lib-body.grid { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
 #lib-body.grid .lib-folder {
   flex: var(--cols) 1 calc(var(--cols) * (var(--lib-card) + 12px) + 8px); min-width: min(100%, calc(var(--lib-card) + 20px));
@@ -658,7 +659,7 @@ body.page-open #btn-save-paper { display: none !important; }
 #lib-body.grid.size-s .lib-info { height: calc(3 * 1.3 * 12px + 2px); }
 #lib-body.grid.size-s .lib-title { height: auto; }
 /* folder colours (set per folder as --g-bg / --g-line / --g-ink; Unsorted keeps the defaults) */
-.lib-folder { --g-bg: #f6f7f9; --g-line: var(--line); --g-ink: var(--ink-2); }
+.lib-folder:not(.lib-sub) { --g-bg: #f6f7f9; --g-line: var(--line); --g-ink: var(--ink-2); }
 .lib-folder-head > svg { color: var(--g-ink); }
 .lib-folder-head .lib-folder-name { color: var(--g-ink); }
 .lib-folder-head .lib-folder-count { background: var(--g-line); color: var(--g-ink); }
@@ -714,25 +715,14 @@ body.page-open #btn-save-paper { display: none !important; }
 }
 #lib-body.grid.drag-overview .lib-folder[data-folder=""]::before { content: "Unsorted"; }
 #lib-body.grid.drag-overview .lib-folder::after { margin: 4px 0 0; }
-/* drag overview: the folder the paper comes from stays open, first and across the full width (at most about
-   half the window, scrolling on its own), so the paper being moved stays in view above the folder tiles */
-#lib-body.grid.drag-overview .lib-folder.drag-source {
-  order: -1; flex: 1 1 100%; display: block; text-align: left; padding: 12px 24px 18px;
-  max-height: 48vh; overflow-y: auto; position: relative;
-}
-#lib-body.grid.drag-overview .lib-folder.drag-source::before, #lib-body.grid.drag-overview .lib-folder.drag-source::after { content: none; }
-#lib-body.grid.drag-overview .lib-folder.drag-source .lib-folder-head { display: flex; }
-#lib-body.grid.drag-overview .lib-folder.drag-source .lib-list { display: grid; }
-#lib-body.grid.drag-overview .lib-paper.dragging { opacity: 1; box-shadow: 0 0 0 2px var(--accent), var(--shadow-hi); }
-/* compact tiles while dragging, so that all of them fit below the open folder */
-#lib-body.grid.drag-overview .lib-folder:not(.drag-source), #lib-body.grid.drag-overview .lib-new-drop,
+/* compact tiles while dragging, so that all of them fit in the window */
+#lib-body.grid.drag-overview .lib-folder, #lib-body.grid.drag-overview .lib-new-drop,
 #lib-body.grid.drag-overview.dragging-paper .lib-new-drop { min-height: 76px; flex-basis: 190px; padding: 8px 12px; }
 #lib-body.grid.drag-overview .lib-folder::before { font-size: 15px; }
-#lib-body.grid.drag-overview .lib-folder.drag-source { max-height: 40vh; }
 /* ------------------------------------------------------------------ library map */
 #lib-body.map { margin: 0 -24px -80px; }
 .map-stage {
-  position: relative; height: calc(100vh - 170px); min-height: 420px; overflow: hidden; background: #f6f7f9;
+  position: relative; height: calc(100vh - 56px); min-height: 420px; overflow: hidden; background: #f6f7f9;
   border-top: 1px solid var(--line); cursor: grab; touch-action: none; user-select: none;
 }
 .map-stage:active { cursor: grabbing; }
@@ -850,3 +840,39 @@ body.page-open #general-panel { display: none; }
   position: absolute; left: 3px; top: 3px; z-index: 2; width: 15px; height: 15px; border-radius: 50%;
   background: #7048e8; color: #fff; display: grid; place-items: center; box-shadow: 0 0 0 1.5px #fff;
 }
+
+/* ------------------------------------------------------------------ folders inside folders
+   A sub-folder sits in the area of its folder (below the folder's own papers), in a box that is only a
+   border and a title: no background of its own, the folder's colours. */
+.lib-subs { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+#lib-body .lib-folder.lib-sub, #lib-body.grid .lib-folder.lib-sub {
+  background: transparent; border: 1.5px solid var(--g-line); border-radius: 10px; padding: 6px 10px 10px; margin: 0;
+  box-shadow: none; min-width: 0;
+}
+#lib-body .lib-folder.lib-sub.drop, #lib-body.grid .lib-folder.lib-sub.drop { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); }
+.lib-sub .lib-folder-head .lib-folder-name { font-size: 13.5px; }
+.lib-sub .lib-folder-head { padding-bottom: 6px; }
+#lib-body.grid .lib-subs { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+#lib-body.grid .lib-folder.lib-sub { flex: var(--cols) 1 calc(var(--cols) * (var(--lib-card) + 12px) + 22px); min-width: min(100%, calc(var(--lib-card) + 34px)); }
+/* a folder with sub-folders: the grid of its own papers, then the boxes */
+#lib-body.grid .lib-folder.lib-sub .lib-drop-hint { height: auto; min-height: 50px; }
+/* while a paper is dragged (grid overview): a folder's tile holds small tiles for its sub-folders */
+#lib-body.grid.drag-overview .lib-subs { flex-direction: row; justify-content: center; gap: 8px; margin-top: 8px; }
+#lib-body.grid.drag-overview .lib-folder .lib-sub {
+  min-height: 0; flex: 0 1 auto; padding: 6px 12px; border: 1.5px solid var(--g-line); border-radius: 8px;
+  background: rgba(255, 255, 255, .55); flex-basis: auto; display: block; text-align: center;
+}
+#lib-body.grid.drag-overview .lib-folder .lib-sub::before { font-size: 13px; content: attr(data-name); }
+#lib-body.grid.drag-overview .lib-folder .lib-sub::after { content: none; }
+#lib-body.grid.drag-overview .lib-folder .lib-sub.drop { background: var(--accent-soft); border-color: var(--accent); }
+#lib-body.grid.drag-overview .lib-folder::before { content: attr(data-name); }
+
+/* ------------------------------------------------------------------ the library's controls in the top bar */
+#lib-bar { display: none; flex: 1; min-width: 0; align-items: center; gap: 10px; }
+body.page-library #lib-bar { display: flex; }
+#lib-count { color: var(--ink-3); font-size: 13px; white-space: nowrap; }
+#lib-bar .lib-where { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+#lib-bar .lib-where code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#lib-bar .seg, #lib-bar .btn { flex-shrink: 0; }
+#lib-bar #lib-view { margin-left: auto; }
+#lib-bar #lib-new-folder { margin-left: 0; }

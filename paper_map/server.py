@@ -11,7 +11,9 @@ import time
 import traceback
 import uuid
 from collections import deque
+from html import unescape
 from pathlib import Path
+from urllib.parse import urljoin
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -537,6 +539,31 @@ async def create_job(file: UploadFile = File(...)):
     return _start(file.filename or "paper.pdf", data, save=True, source=file.filename)
 
 
+def _pdf_from_link(u: str) -> bytes | None:
+    """The PDF a link leads to: the link itself, or where the paper's page keeps it (OpenReview and CVF
+    pages have a known PDF address; many publishers name it in a citation_pdf_url tag of the page)."""
+    cands = [u]
+    m = re.match(r"https?://openreview\.net/forum\?id=([\w-]+)", u)
+    if m:
+        cands.insert(0, f"https://openreview.net/pdf?id={m.group(1)}")
+    m = re.match(r"(https?://openaccess\.thecvf\.com/content[^?#]*)/html/([^/?#]+)_paper\.html", u)
+    if m:
+        cands.insert(0, f"{m.group(1)}/papers/{m.group(2)}_paper.pdf")
+    for c in cands:
+        data = resolver.download_pdf([c], strict=True)
+        if data:
+            return data
+    page = resolver.fetch_bytes(u, 3_000_000)           # not a PDF: a web page that names one?
+    if page:
+        html = page.decode("utf-8", "ignore")
+        for tag in re.findall(r"<meta\b[^>]*>", html, re.I):
+            if re.search(r"""name\s*=\s*["']citation_pdf_url["']""", tag, re.I):
+                c = re.search(r"""content\s*=\s*["']([^"']+)["']""", tag, re.I)
+                if c:
+                    return resolver.download_pdf([urljoin(u, unescape(c.group(1)))], strict=True)
+    return None
+
+
 class UrlIn(BaseModel):
     url: str
 
@@ -550,7 +577,7 @@ def create_job_from_url(body: UrlIn):
     elif not u.startswith(("http://", "https://")):
         raise HTTPException(400, "Enter an arXiv ID or a link to a PDF.")
     try:
-        data = resolver.download_pdf([u], strict=True)
+        data = _pdf_from_link(u)
     except resolver.TooLarge as e:
         raise HTTPException(400, str(e))
     if not data:
@@ -1045,7 +1072,7 @@ def delete_library_paper(key: str):
 @app.post("/api/library-folders")
 def create_folder(body: dict):
     try:
-        return {"id": library.create_folder(str(body.get("name") or "New folder"))}
+        return {"id": library.create_folder(str(body.get("name") or "New folder"), str(body.get("parent") or ""))}
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e))
 
@@ -1060,7 +1087,7 @@ def rename_folder(fid: str, body: dict):
 
 @app.delete("/api/library-folders/{fid:path}")
 def delete_folder(fid: str):
-    """Remove a folder; its papers go to the library folder itself."""
+    """Remove a folder; its papers and sub-folders go up into the folder it is in."""
     try:
         return {"ok": True, "removed": library.delete_folder(fid)}
     except (ValueError, OSError) as e:

@@ -177,13 +177,13 @@ async function renderMap() {
   const cards = nodes.map((d) => {
     const p = d.p, folder = known.has(p.folder) ? p.folder : "", c = colors[folder];
     const tint = c ? `--g-bg:${c[0]};--g-line:${c[1]};--g-ink:${c[2]};` : "";
-    return `<div class="map-card" data-key="${esc(p.key)}" style="${tint}width:${d.w}px" title="${esc(p.title)}${folder ? "\n" + esc(folder) : ""}">
+    return `<div class="map-card" data-key="${esc(p.key)}" style="${tint}width:${d.w}px" title="${esc(p.title)}${folder ? "\n" + esc(folder.split("/").join(" / ")) : ""}">
       ${LIB.size === "s" ? "" : `<div class="map-teaser">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : ""}</div>`}
       <div class="lib-title">${venueTag(p)}<span class="lib-t">${esc(shortTitle(p.title))}</span></div>
     </div>`;
   }).join("");
   const legend = [...LIB.data.folders.map((f) => f.id), ""].filter((id) => g.papers.some((p) => (known.has(p.folder) ? p.folder : "") === id))
-    .map((id) => { const c = colors[id]; return `<span class="map-chip" data-folder="${esc(id)}" style="${c ? `--g-bg:${c[0]};--g-line:${c[1]};--g-ink:${c[2]}` : ""}">${esc(id || "Unsorted")}</span>`; }).join("");
+    .map((id) => { const c = colors[id]; return `<span class="map-chip" data-folder="${esc(id)}" style="${c ? `--g-bg:${c[0]};--g-line:${c[1]};--g-ink:${c[2]}` : ""}">${esc(id.split("/").join(" / ") || "Unsorted")}</span>`; }).join("");
   box.innerHTML = `<div class="map-stage">
       <div class="map-world"><svg class="map-lines" width="1" height="1" overflow="visible">${lines}</svg>${cards}${MAP.looseLabel ? `<div class="map-loose" style="transform:translate(${MAP.looseLabel.x}px,${MAP.looseLabel.y}px)">Not linked to other papers in the library (${MAP.looseLabel.n})</div>` : ""}</div>
       <div class="map-legend">${legend}</div>

@@ -56,6 +56,62 @@ async function startFromUrl(url) {
   afterAdding();
 }
 
+// Pasted text with several links: every link in it that is a paper is added. Links are web addresses and
+// arXiv IDs (2304.02643, arXiv:2304.02643v2); the same arXiv paper twice (abstract page and PDF) counts once.
+function extractLinks(text) {
+  const out = [], seen = new Set();
+  const add = (key, link) => { if (!seen.has(key)) { seen.add(key); out.push(link); } };
+  const rest = text.replace(/https?:\/\/[^\s<>"'`]+/gi, (m) => {
+    const url = m.replace(/[.,;:!?)\]}>]+$/, "");
+    const a = url.match(/arxiv\.org\/(?:abs|pdf|html)\/(\d{4}\.\d{4,5})(?:v\d+)?/i);
+    a ? add("arxiv:" + a[1], url) : add(url, url);
+    return " ";
+  });
+  for (const m of rest.matchAll(/arxiv(?:\.org\/(?:abs|pdf)\/|:\s*)(\d{4}\.\d{4,5})(v\d+)?/gi)) add("arxiv:" + m[1], m[1] + (m[2] || ""));
+  const re = /(?<![\w.\/-])(\d{4}\.\d{4,5})(v\d+)?(?![\w])/g;      // 2304.02643: year and month, then a number
+  for (const m of rest.matchAll(re)) {
+    const month = +m[1].slice(2, 4);
+    if (month >= 1 && month <= 12 && +m[1].slice(0, 2) >= 7) add("arxiv:" + m[1], m[1] + (m[2] || ""));
+  }
+  return out;
+}
+
+async function addLinks(links) {
+  showEmptyError("");
+  const failed = [];
+  let added = 0, done = 0, next = 0;
+  const one = async (link) => {
+    try {
+      const r = await fetch("/api/jobs/url", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: link }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      added++;
+    } catch (e) {
+      failed.push(link);
+    }
+    toast(`Adding papers… ${++done} of ${links.length} links`);
+  };
+  toast(`Adding papers… 0 of ${links.length} links`);
+  await Promise.all([0, 1, 2].map(async () => { while (next < links.length) await one(links[next++]); }));
+  if (added) {
+    toast(`${added} paper${added === 1 ? "" : "s"} added to the library` + (failed.length ? `; ${failed.length} link${failed.length === 1 ? " was" : "s were"} not a paper.` : "."), failed.length ? 6000 : 3000);
+    libraryChanged();
+    afterAdding();
+  } else {
+    toast("");
+    showEmptyError(`None of the ${links.length} links is a paper I could download.`);
+  }
+  if (added && failed.length) console.info("Not papers:", failed);
+}
+
+// the start card's field: one link or ID adds that paper, a text with several adds every paper in it
+function submitUrlField(text) {
+  const links = extractLinks(text);
+  if (links.length > 1) addLinks(links);
+  else if (text) startFromUrl(links[0] || text);
+}
+
 // the start card closes; with no paper open, the library shows where the new paper is
 function afterAdding() {
   $("#url-input").value = "";
@@ -578,7 +634,14 @@ function setupControls() {
   $("#empty").addEventListener("click", (e) => { if (e.target === $("#empty")) closeStart(); });
   $("#btn-pick").onclick = () => $("#file").click();
   $("#file").onchange = (e) => { const files = [...e.target.files]; e.target.value = ""; addToLibrary(files).then((ok) => ok && afterAdding()); };
-  $("#url-form").onsubmit = (e) => { e.preventDefault(); const v = $("#url-input").value.trim(); if (v) startFromUrl(v); };
+  $("#url-form").onsubmit = (e) => { e.preventDefault(); submitUrlField($("#url-input").value.trim()); };
+  $("#url-input").addEventListener("paste", (e) => {          // pasted text with several links: add them at once
+    const text = e.clipboardData?.getData("text") || "";
+    if (extractLinks(text).length < 2) return;
+    e.preventDefault();
+    $("#url-input").value = "";
+    submitUrlField(text.trim());
+  });
   $("#panel-close").onclick = closePanel;
 
   // a click anywhere but on the side panel closes it. Not on what opens it (a card or a paper of the

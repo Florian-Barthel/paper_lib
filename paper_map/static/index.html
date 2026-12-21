@@ -12,6 +12,23 @@
       <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 4h3v16H4zM9 4h3v16H9zM14.2 4.6l2.9-.8 4.2 15.5-2.9.8z" fill="currentColor"/></svg>
       Library</button>
     <button id="btn-to-paper" class="btn" hidden>← Back to <span id="to-paper-title">paper</span></button>
+    <!-- the library's own controls, shown in the top bar while the library is open -->
+    <div id="lib-bar">
+      <span id="lib-count"></span>
+      <div class="lib-where">Saved in <code id="lib-root"></code> <button id="lib-change" class="linkbtn">Change…</button></div>
+      <div class="seg" id="lib-view" title="Show the papers as a list, a grid or a citation map">
+        <button data-v="list">List</button>
+        <button data-v="grid">Grid</button>
+        <button data-v="map" title="Papers on a map, pulled together by how often they cite each other">Map</button>
+      </div>
+      <div class="seg" id="lib-size" title="Card size">
+        <button data-v="l" title="Large: preview, conference, title, authors, supplementary, notes and review">Large</button>
+        <button data-v="s" title="Small: preview, conference and title">Small</button>
+      </div>
+      <button id="lib-reading" class="btn" title="Show only the papers on your reading list">Reading list</button>
+      <button id="lib-new-folder" class="btn">New folder</button>
+      <button id="lib-add" class="btn primary">Add paper</button>
+    </div>
     <!-- right after the Library button, so the view switch stays in the same place in every view -->
       <div class="seg" id="viewmode" hidden title="The paper, your notes on it, or your review">
         <button data-v="reader" class="on" title="The paper, with the cited papers and your notes in the margin">Reader</button>
@@ -59,23 +76,6 @@
   </main>
   <main id="library-page" class="page" hidden>
     <div class="lib-wrap">
-      <div class="lib-head">
-        <h2>Library</h2>
-        <span id="lib-count"></span>
-        <div class="seg" id="lib-view" title="Show the papers as a list, a grid or a citation map">
-          <button data-v="list">List</button>
-          <button data-v="grid">Grid</button>
-          <button data-v="map" title="Papers on a map, pulled together by how often they cite each other">Map</button>
-        </div>
-        <div class="seg" id="lib-size" title="Card size">
-          <button data-v="l" title="Large: preview, conference, title, authors, supplementary, notes and review">Large</button>
-          <button data-v="s" title="Small: preview, conference and title">Small</button>
-        </div>
-        <button id="lib-reading" class="btn" title="Show only the papers on your reading list">Reading list</button>
-        <button id="lib-new-folder" class="btn">New folder</button>
-        <button id="lib-add" class="btn primary">Add paper</button>
-      </div>
-      <div class="lib-where">Saved in <code id="lib-root"></code> <button id="lib-change" class="linkbtn">Change…</button></div>
       <div id="lib-body"></div>
       <input type="file" id="lib-supp-file" accept="application/pdf,.pdf" hidden>
     </div>
@@ -152,7 +152,7 @@
         <button id="btn-pick" class="btn primary">Choose PDF…</button>
         <span class="or">or</span>
         <form id="url-form">
-          <input id="url-input" placeholder="arXiv ID or PDF link, e.g. 2304.02643">
+          <input id="url-input" placeholder="arXiv ID or PDF link, or a text with many links">
           <button class="btn" type="submit">Load</button>
         </form>
       </div>
