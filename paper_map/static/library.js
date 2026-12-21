@@ -524,6 +524,7 @@ function setupLibrary() {
     e.dataTransfer.effectAllowed = "move";
     LIB.dragKey = row.dataset.key;
     LIB.dragging = true;
+    setTimeout(closePanel, 0);        // the preview is out of the way while a paper is carried
     row.classList.add("dragging");
     body.classList.add("dragging-paper");
     // grid: the cards fold away so that every folder is in view as a drop target. Not in this event

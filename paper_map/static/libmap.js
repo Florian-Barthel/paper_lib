@@ -281,7 +281,10 @@ function setupMap() {
       return;
     }
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) {
+      drag.moved = true;
+      if (drag.card) closePanel();           // the preview is out of the way while a paper is moved
+    }
     if (!drag.moved) return;
     if (drag.card) {                 // move the card (its links follow)
       MAP.pos.set(drag.card.dataset.key, { x: drag.start.x + dx / MAP.view.k, y: drag.start.y + dy / MAP.view.k });

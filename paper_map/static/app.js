@@ -581,6 +581,16 @@ function setupControls() {
   $("#url-form").onsubmit = (e) => { e.preventDefault(); const v = $("#url-input").value.trim(); if (v) startFromUrl(v); };
   $("#panel-close").onclick = closePanel;
 
+  // a click anywhere but on the side panel closes it. Not on what opens it (a card or a paper of the
+  // library), in the reader (which decides itself: a text selection or a pan is not a click), or on the
+  // floating panels. Checked before the click is handled, as handling may redraw what was clicked.
+  document.addEventListener("click", (e) => {
+    if (!$("#panel").classList.contains("open")) return;
+    if (e.target.closest("#panel, #reader, .card, .lib-paper, .map-card, #btn-cited-by, #general-panel, #note-palette, #zoom-ui, #toast, #tooltip")) return;
+    if (!e.target.isConnected) return;
+    closePanel();
+  }, true);
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && $("#empty").classList.contains("overlay")) { closeStart(); return; }
     if (e.target.matches("input, textarea")) { if (e.key === "Escape") e.target.blur(); return; }
