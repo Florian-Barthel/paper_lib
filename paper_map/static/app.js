@@ -88,11 +88,12 @@ function closeStart() {
 
 function resetPaper() {
   clearTimeout(state.pollTimer);
-  Object.assign(state, { jobId: null, version: 0, status: null, paper: null, sections: [], citations: [], refs: new Map(), selected: null, abstracts: new Map() });
+  Object.assign(state, { jobId: null, version: 0, status: null, paper: null, sections: [], citations: [], refs: new Map(), selected: null, abstracts: new Map(), authorKeys: new Set() });
   $("#reader-doc").innerHTML = ""; READER.built = null; READER.items = [];
   $("#empty").classList.remove("overlay"); $("#btn-close-start").hidden = true;
   closePanel();
   $("#controls").hidden = true; $("#viewmode").hidden = true; $("#btn-save-paper").hidden = true; $("#zoom-ui").hidden = true; $("#note-palette").hidden = true;
+  GENERAL.editor = null; GENERAL.job = null; paintGeneralCount(null); showGeneralPanel();
   showEmptyError("");
 }
 
@@ -199,6 +200,10 @@ async function poll() {
     $("#controls").hidden = false; $("#viewmode").hidden = false; $("#zoom-ui").hidden = false;
     checkPaperSaved();
     checkPaperReading();
+    state.inLib = new Set();
+    checkCardsInLibrary();
+    loadOwnAuthors();
+    generalForJob();
     setMode(state.mode);
     if (state.restoreScroll != null && readerOn()) $("#reader").scrollTop = state.restoreScroll;
     state.restoreScroll = null;
@@ -214,12 +219,28 @@ async function poll() {
   if (data.status === "parsing") setProgress("Parsing PDF…", 0);
   else if (data.status === "resolving") setProgress(`Fetching cited papers ${done}/${total}`, total ? done / total : 0);
   else {
+    if (state.libChecked !== state.jobId) { state.libChecked = state.jobId; checkCardsInLibrary(); }   // titles are known now
     const a = data.abstracts || { done: 0, total: 0 };
     const abs = a.done < a.total ? ` · abstracts ${a.done}/${a.total}` : "";
     setProgress(`${total} references · ${countThumbs()} teasers${abs}`, abs ? a.done / a.total : 1, !abs);
   }
   // keep polling while abstracts are still being fetched in the background
   if (data.status !== "done" || data.busy) state.pollTimer = setTimeout(poll, data.status === "parsing" ? 500 : 1000);
+}
+
+// cards of cited papers that are in the library get a thin green border
+async function checkCardsInLibrary() {
+  const job = state.jobId;
+  try {
+    const d = await (await fetch(`/api/jobs/${job}/refs-in-library`)).json();
+    if (job !== state.jobId) return;
+    state.inLib = new Set(d.saved || []);
+    markLibraryCards();
+  } catch { /* no borders */ }
+}
+
+function markLibraryCards() {
+  document.querySelectorAll(".card[data-ref]").forEach((c) => c.classList.toggle("in-lib", !!state.inLib?.has(+c.dataset.ref)));
 }
 
 function countThumbs() { let n = 0; for (const r of state.refs.values()) if (r.thumb) n++; return n; }
@@ -233,14 +254,73 @@ function setProgress(text, frac, done = false) {
 // ------------------------------------------------------------------ cards
 function venueColor(v) { return VENUE_COLORS[v] || OTHER_COLOR; }
 
+// ---- authors in common with the open paper (prior work by the same people)
+const nameNorm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z\s,.'-]/g, " ").trim();
+
+// "Florian Barthel", "F. Barthel" and "Barthel, Florian" are all "barthel|f"
+function authorKey(name) {
+  const n = nameNorm(name);
+  let sur, given;
+  if (n.includes(",")) [sur, given] = n.split(/,(.*)/s);
+  else { const t = n.split(/\s+/).filter(Boolean); sur = t.pop(); given = t.join(" "); }
+  sur = (sur || "").trim().split(/\s+/).pop()?.replace(/[.']/g, "");
+  const g = (given || "").replace(/[.-]/g, " ").trim();
+  return sur && g ? `${sur}|${g[0]}` : null;
+}
+
+// a reference's authors: the looked-up list, else the names in the reference text ("Tero Karras, Timo Aila,
+// and Jaakko Lehtinen", "Karras, T., Aila, T.")
+function refAuthors(r) {
+  const d = r.display || {};
+  if (Array.isArray(d.authors) && d.authors.length) return d.authors;
+  const raw = String(r.parsed?.authors || "").replace(/\bet\s+al\.?/gi, "").replace(/\s+(?:and|&)\s+/gi, ", ");
+  const out = [];
+  for (const piece of raw.split(/\s*[,;]\s*/).map((x) => x.trim()).filter(Boolean)) {
+    if (/^(?:[A-Z][.-]?\s*)+$/.test(piece) && out.length) out[out.length - 1] += ", " + piece;    // "Karras, T." : the initials of the name before
+    else out.push(piece);
+  }
+  return out;
+}
+
+// the names of a paper's author list that are also authors of the open paper
+function sharedAuthors(list) {
+  if (!state.authorKeys?.size || !Array.isArray(list)) return [];
+  return list.filter((n) => state.authorKeys.has(authorKey(n)));
+}
+
+// an author list as HTML, the shared authors highlighted
+function authorsHtml(list, fallback = "") {
+  if (!Array.isArray(list) || !list.length) return esc(fallback || "");
+  const shared = new Set(sharedAuthors(list));
+  return list.map((n) => shared.has(n) ? `<mark class="same-author-name" title="Also an author of the open paper">${esc(n)}</mark>` : esc(n)).join(", ");
+}
+
+const SAME_AUTHOR_ICON = `<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2.2c-3.6 0-8 1.8-8 5.3V21h16v-1.5c0-3.5-4.4-5.3-8-5.3z"/></svg>`;
+
+async function loadOwnAuthors() {
+  const job = state.jobId;
+  state.authorKeys = new Set();
+  try {
+    const d = await (await fetch(`/api/jobs/${job}/authors`)).json();
+    if (job !== state.jobId) return;
+    state.authorKeys = new Set((d.authors || []).map(authorKey).filter(Boolean));
+  } catch { return; }
+  for (const r of state.refs.values()) updateCards(r);
+  if (state.selected != null && $("#p-authors")) {
+    const r = state.refs.get(state.selected);
+    $("#p-authors").innerHTML = authorsHtml(refAuthors(r), r.parsed.authors);
+  }
+}
+
 function fillCard(c, r) {
   const d = r.display;
+  const shared = sharedAuthors(refAuthors(r));
   const pending = r.status !== "done" && r.status !== "error";
   const thumb = r.thumb
     ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" draggable="false">`
     : `<div class="ph">${pending ? "Looking for teaser…" : "No preview"}</div>`;
   c.innerHTML = `
-    <div class="thumb">${thumb}${pending ? '<span class="spin"></span>' : ""}</div>
+    <div class="thumb">${thumb}${pending ? '<span class="spin"></span>' : ""}${shared.length ? `<span class="same-author" title="Same author as this paper: ${esc(shared.join(", "))}">${SAME_AUTHOR_ICON}</span>` : ""}</div>
     <div class="meta">
       <div class="title">${esc(d.title || r.parsed.raw)}</div>
       <div class="sub">
@@ -270,7 +350,7 @@ function hover(e) {
   if (card) {
     const r = state.refs.get(idx);
     const d = r.display;
-    tt.innerHTML = `<div>${esc(d.title)}</div><div class="tt-sub">${esc((d.authors && d.authors.length ? d.authors.slice(0, 4).join(", ") + (d.authors.length > 4 ? " et al." : "") : d.first_author) || "")}${d.venue_full ? " · " + esc(d.venue_full) : ""}</div>`;
+    tt.innerHTML = `<div>${esc(d.title)}</div><div class="tt-sub">${esc((d.authors && d.authors.length ? d.authors.slice(0, 4).join(", ") + (d.authors.length > 4 ? " et al." : "") : d.first_author) || "")}${d.venue_full ? " · " + esc(d.venue_full) : ""}</div>${sharedAuthors(refAuthors(r)).length ? `<div class="tt-sub">Same author as this paper: ${esc(sharedAuthors(refAuthors(r)).join(", "))}</div>` : ""}`;
     tt.hidden = false;
     const x = Math.min(e.clientX + 14, innerWidth - 340), y = e.clientY + 16;
     tt.style.left = x + "px"; tt.style.top = (y + 90 > innerHeight ? e.clientY - 70 : y) + "px";
@@ -304,7 +384,7 @@ function openPanel(idx, keepScroll = false) {
   const status = { pending: "Waiting…", resolving: "Looking up metadata…", downloading: "Downloading PDF for teaser…" }[r.status];
   $("#panel-body").innerHTML = `
     <h2 class="p-title">${esc(d.title)}</h2>
-    <div class="p-authors">${esc(authors)}</div>
+    <div class="p-authors" id="p-authors">${authorsHtml(refAuthors(r), authors)}</div>
     <div class="p-thumb">${r.thumb ? `<img src="${esc(r.thumb)}" alt="">` : `<div class="p-note" style="padding:14px">${status ? esc(status) : "No teaser image found (no open-access PDF located)."}</div>`}</div>
     <div class="p-h">Abstract</div>
     <div class="p-abstract" id="p-abstract">${abstractHtml(idx)}</div>
@@ -315,6 +395,8 @@ function openPanel(idx, keepScroll = false) {
     </div>
     ${d.venue_full && d.venue_full !== d.venue ? `<div class="p-venue">${esc(d.venue_full)}</div>` : ""}
     <div class="p-links"><button class="p-read" data-read="${idx}" title="Open this paper in the reader, with its own citations">Read this paper</button><button class="p-save" data-save="${idx}" title="Save this paper to your library (without opening it)">+ Add to library</button><button class="p-reading" data-reading="${idx}"></button>${Object.entries(d.links || {}).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join("")}</div>
+    <div class="p-h">Notes on this paper</div>
+    <div id="p-general"></div>
     <div class="p-h">Cited ${cites.length}× in this paper</div>
     ${ctxHtml}
     <div class="p-h">Reference [${esc(r.label)}]</div>
@@ -324,6 +406,7 @@ function openPanel(idx, keepScroll = false) {
   $("#panel-body").querySelectorAll("[data-save]").forEach((b) => { b.onclick = () => saveCited(+b.dataset.save, b); checkCitedSaved(idx, b); });
   $("#panel-body").querySelectorAll("[data-reading]").forEach((b) => { paintReading(b, false); b.onclick = () => toggleCitedReading(+b.dataset.reading, b); checkCitedReading(idx, b); });
   loadAbstract(idx);
+  mountGeneralNotes($("#p-general"), citedGeneralSource(idx));
   const panel = $("#panel");
   panel.classList.remove("cited-by");
   $("#btn-cited-by").classList.remove("on");
@@ -339,6 +422,35 @@ function markSaved(btn) {
   btn.disabled = true;
   btn.classList.add("saved");
   btn.title = "This paper is in your library";
+  if (state.selected != null) { (state.inLib ||= new Set()).add(state.selected); markLibraryCards(); }
+}
+
+// where the general notes of a cited paper are kept: in the library, which it is put into when a note is first written
+function citedGeneralSource(idx) {
+  const job = state.jobId;
+  let key = null;
+  return {
+    url: async (write) => {
+      if (!key) {
+        const d = await (await fetch(`/api/jobs/${job}/refs/${idx}/library`)).json();
+        key = d.key || null;
+      }
+      if (!key && write) {
+        const res = await fetch(`/api/jobs/${job}/refs/${idx}/library`, { method: "POST" });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || res.statusText);
+        key = d.key;
+        if (job === state.jobId) {
+          (state.inLib ||= new Set()).add(idx);
+          markLibraryCards();
+          const btn = document.querySelector(`#panel-body [data-save="${idx}"]`);
+          if (btn?.isConnected) markSaved(btn);
+          toast("Added to the library, to keep your notes.", 2500);
+        }
+      }
+      return key ? `/api/library/${key}/general` : null;
+    },
+  };
 }
 
 async function checkCitedSaved(idx, btn) {
@@ -504,6 +616,7 @@ function setupControls() {
 
 setupControls();
 setupZoomButtons();
+setupGeneralPanel();
 setupReader();
 setupReviewPage();
 setupLibrary();

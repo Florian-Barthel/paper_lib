@@ -188,6 +188,8 @@ function buildReader() {
       style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px">`);
     // invisible text over the page, filled in when the page comes near the screen (see watchText)
     html.push(`<div class="r-text" data-p="${n}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"></div>`);
+    // links of the page (web addresses, figure and section references), filled in with the text
+    html.push(`<div class="r-links" data-p="${n}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"></div>`);
   });
   items.forEach((it, i) => {
     const pb = READER.pageBoxes[it.page];
@@ -219,6 +221,7 @@ function buildReader() {
     bl.linkEl = doc.querySelector(`.r-link[data-b="${bi}"]`);
   });
   if (state.selected != null) doc.querySelectorAll(`.card[data-ref="${state.selected}"]`).forEach((c) => c.classList.add("selected"));
+  markLibraryCards();
   doc.classList.toggle("hide-cards", !READER.showCards);
   doc.classList.toggle("hide-notes", !READER.showNotes);
   if (READER.notesJob !== state.jobId) loadNotes();
@@ -243,9 +246,42 @@ function watchText() {
       if (!e.isIntersecting) continue;
       textObserver.unobserve(e.target);
       fillText(e.target);
+      fillLinks(e.target.nextElementSibling);
     }
   }, { root: $("#reader"), rootMargin: "800px 0px" });
   $("#reader-doc").querySelectorAll(".r-text").forEach((el) => textObserver.observe(el));
+}
+
+const linkCache = new Map();
+
+async function fillLinks(layer) {
+  if (!layer?.classList.contains("r-links")) return;
+  const n = +layer.dataset.p, job = state.jobId, sv = suppVersion(n), key = `${job}:${n}:${sv}`;
+  if (!linkCache.has(key)) {
+    linkCache.set(key, fetch(`/api/jobs/${job}/page/${n}/links${sv ? "?s=" + sv : ""}`).then((r) => (r.ok ? r.json() : [])).catch(() => []));
+  }
+  const links = await linkCache.get(key);
+  if (!layer.isConnected || state.jobId !== job) return;
+  const s = READER.pageBoxes[n].scale;
+  const frag = document.createDocumentFragment();
+  for (const l of links) {
+    const a = document.createElement("a");
+    const [x0, y0, x1, y1] = l.r;
+    a.style.cssText = `left:${x0 * s}px;top:${y0 * s}px;width:${(x1 - x0) * s}px;height:${(y1 - y0) * s}px`;
+    if (l.uri) { a.href = l.uri; a.target = "_blank"; a.rel = "noopener noreferrer"; a.title = l.uri; }
+    else { a.dataset.p = l.p; a.dataset.y = l.y; }       // inside the paper: see jumpTo
+    frag.appendChild(a);
+  }
+  layer.replaceChildren(frag);
+}
+
+// follow a link inside the paper (a figure, table, section, ...); Alt+Left goes back to where it was clicked
+function jumpTo(p, y) {
+  const pb = READER.pageBoxes[p], root = $("#reader");
+  if (!pb) return;
+  (READER.back ||= []).push(root.scrollTop);
+  root.scrollTo({ top: Math.max(0, (pb.y + y * pb.scale) * READER.zoom - 90), behavior: "smooth" });
+  toast("Alt + ← to go back", 2500);
 }
 
 async function fillText(layer) {
@@ -1134,6 +1170,12 @@ function setupReader() {
   };
   root.addEventListener("pointerup", endPan);
   root.addEventListener("pointercancel", endPan);
+  addEventListener("keydown", (e) => {
+    if (e.altKey && e.key === "ArrowLeft" && readerOn() && READER.back?.length) {
+      e.preventDefault();
+      root.scrollTo({ top: READER.back.pop(), behavior: "smooth" });
+    }
+  });
   // grab cursor while Ctrl is held
   const ctrlCursor = (on) => root.classList.toggle("can-pan", on);
   addEventListener("keydown", (e) => { if (e.key === "Control" || e.key === "Meta") ctrlCursor(true); });
@@ -1204,6 +1246,11 @@ function setupReader() {
   root.addEventListener("click", (e) => {
     if (e.target.closest(".r-note")) return;
     if (panned) { panned = false; return; }        // the end of a drag, not a click
+    const link = e.target.closest(".r-links a");
+    if (link) {                                     // web addresses open by themselves
+      if (link.dataset.p != null) { e.preventDefault(); jumpTo(+link.dataset.p, +link.dataset.y); }
+      return;
+    }
     if (String(window.getSelection() || "").trim() && !e.target.closest(".r-card, .r-mark")) return;   // end of a text selection
     const el = e.target.closest(".r-card, .r-mark");
     if (el) openPanel(+el.dataset.ref);            // preview; "Read this paper" there opens it

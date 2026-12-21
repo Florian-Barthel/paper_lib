@@ -29,6 +29,7 @@
     <div id="controls" hidden>
       <button id="btn-save-paper" class="btn" hidden title="Save this paper to your library">+ Add to library</button>
       <button id="btn-reading" class="btn" title="Put this paper on your reading list">Reading list</button>
+      <button id="btn-general" class="btn" title="Notes on the paper as a whole: a list of bullet points per note">Paper notes<span class="gn-count"></span></button>
       <button id="btn-cited-by" class="btn" title="Which papers cite this paper: those in your library, and all citing papers (Semantic Scholar)">Cited by</button>
       <label class="check reader-only" title="Show the cards of cited papers in the margins"><input type="checkbox" id="opt-cards" checked> Cards</label>
       <label class="check reader-only" title="Show your notes in the margins (select text to add one)"><input type="checkbox" id="opt-notes" checked> Notes</label>
@@ -174,9 +175,16 @@
     <div id="panel-body"></div>
   </aside>
 
+  <!-- general notes on the open paper -->
+  <aside id="general-panel" hidden>
+    <div class="general-head"><h3>Paper notes</h3><button id="general-close" title="Close" aria-label="Close">×</button></div>
+    <div id="general-body"></div>
+  </aside>
+
   <!-- after #panel: moves left when the panel is open -->
   <div id="note-palette" hidden></div>
   <div id="tooltip" hidden></div>
+  <script src="/static/general.js"></script>
   <script src="/static/reader.js"></script>
   <script src="/static/review.js"></script>
   <script src="/static/library.js"></script>

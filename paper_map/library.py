@@ -10,7 +10,8 @@ paper is a PDF named after its title. The app's own data sits in one hidden-ish 
     Another Paper Title.pdf                    a paper in no folder ("Unsorted")
     .paper-map/
       papers/<key>/paper.json      title, where its PDF (and supplement) are, source, dates
-      papers/<key>/notes.json      your notes
+      papers/<key>/notes.json      your notes on lines of the paper
+      papers/<key>/general.json    your general notes on the paper: one list of bullet points
       papers/<key>/review.json     your review
       papers/<key>/teaser.jpg      Figure 1 of the paper, for the library list
       papers/<key>/cache.json      lookups and abstracts of its cited papers (imported into the local cache)
@@ -758,6 +759,22 @@ def save_notes(key: str, data: list) -> None:
     update(key, modified=time.time())
 
 
+def general(key: str) -> list[str]:
+    """The general notes on the paper as a whole: one list of bullet points (general.json)."""
+    data = _read(paper_dir(key) / "general.json", {})
+    if isinstance(data, list):               # an earlier shape: notes with a title and bullets
+        data = {"bullets": [b for n in data if isinstance(n, dict) for b in [n.get("title"), *(n.get("bullets") or [])] if b]}
+    bullets = data.get("bullets") if isinstance(data, dict) else None
+    return [str(b) for b in bullets] if isinstance(bullets, list) else []
+
+
+def save_general(key: str, bullets: list[str]) -> None:
+    old = general(key)
+    _history(key, "general", old, len(bullets) < len(old))
+    _write(paper_dir(key) / "general.json", {"bullets": bullets})
+    update(key, modified=time.time())
+
+
 def review(key: str) -> dict:
     data = _read(paper_dir(key) / "review.json", None)
     if data is None:
@@ -988,13 +1005,14 @@ def listing() -> dict:
             if not rel or not (root() / rel).exists():
                 continue
             n = [x for x in _read(d / "notes.json", []) if isinstance(x, dict) and (x.get("text") or "").strip()]
+            g = general(d.name)
             r = _read(d / "review.json", {}).get("fields", {})
             folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
             papers.append({
                 "key": d.name, "title": i.get("title") or d.name, "file": i.get("file"), "source": i.get("source"),
                 "path": rel, "folder": folder, "added": i.get("added"), "opened": i.get("opened"),
                 "modified": i.get("modified"), "pages": i.get("pages"),
-                "teaser": (d / "teaser.jpg").exists(), "notes": len(n),
+                "teaser": (d / "teaser.jpg").exists(), "notes": len(n), "general": len(g),
                 "supp": i.get("supp") if i.get("supp_file") and (root() / i["supp_file"]).exists() else None,
                 "review": sum(1 for v in r.values() if str(v).strip()),
                 "authors": i.get("authors") or [], "venue": i.get("venue"), "year": i.get("year"),

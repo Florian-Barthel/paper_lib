@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import abstracts, library, resolver, venues
+from . import abstracts, library, papermeta, resolver, venues
 from .pdfparse import parse_pdf
 from .html_teaser import teaser_from_html
 from .teaser import extract_teaser
@@ -41,6 +41,9 @@ async def no_stale_assets(request, call_next):
 JOBS: dict[str, "Job"] = {}
 WORKERS = 8
 IDLE_PAUSE = 90.0   # seconds without a poll after which a job's remaining lookups wait
+
+
+_URL_RE = re.compile(r"^(?:https?://|www\.)[^\s<>]{4,}", re.I)
 
 
 class Job:
@@ -84,6 +87,7 @@ class Job:
         self.ref_key: str | None = None        # for a cited paper opened from a card: its reference key
         self.cited_in: str | None = None       # ... and the title of the paper citing it
         self.known: dict | None = None         # ... and its venue, year and authors as looked up there
+        self.authors: list[str] | None = None  # the paper's own authors (found when asked for)
 
     def _page(self, n: int):
         """Page n of the paper, or of the supplementary material after it (doc lock held)."""
@@ -159,6 +163,43 @@ class Job:
                 size = max(s.get("size", 0) for s in spans)
                 out.append([round(x0, 1), round(y0, 1), round(x1, 1), round(y1, 1), round(size, 1), text])
         return out
+
+    def page_links(self, n: int) -> list:
+        """The clickable spots of page n, in PDF points: {"r": [x0, y0, x1, y1], "uri": ...} for web links
+        (also URLs that are only printed, without a link in the PDF) and {"r": ..., "p": page, "y": y} for
+        links inside the paper (figures, tables, equations, sections, footnotes). Citations are left out:
+        the reader marks them itself."""
+        with self._doc_lock:
+            page = self._page(n)
+            base = len(self._doc) if self._supp_doc is not None and n >= len(self._doc) else 0   # supp pages count on
+            out, uris = [], []
+            for lk in page.get_links():
+                r = [round(v, 1) for v in lk["from"]]
+                kind = lk.get("kind")
+                if kind == pymupdf.LINK_URI and lk.get("uri"):
+                    out.append({"r": r, "uri": lk["uri"]})
+                    uris.append(pymupdf.Rect(lk["from"]))
+                elif kind in (pymupdf.LINK_GOTO, pymupdf.LINK_NAMED):
+                    name = lk.get("nameddest") or lk.get("name") or ""
+                    tp, to = lk.get("page"), lk.get("to")
+                    if name.startswith("cite") or tp is None or tp < 0 or to is None:
+                        continue
+                    try:
+                        height = self._page(base + tp).rect.height
+                    except Exception:
+                        continue
+                    out.append({"r": r, "p": base + tp, "y": round(max(0.0, height - to.y), 1)})
+            for x0, y0, x1, y1, word, *_ in page.get_text("words"):       # URLs without a link
+                m = _URL_RE.match(word)
+                if not m:
+                    continue
+                rect = pymupdf.Rect(x0, y0, x1, y1)
+                if any(not (rect & u).is_empty for u in uris):
+                    continue
+                url = m.group(0).rstrip(".,;:)]}>\"'")
+                out.append({"r": [round(x0, 1), round(y0, 1), round(x1, 1), round(y1, 1)],
+                            "uri": url if url.lower().startswith("http") else "https://" + url})
+            return out
 
     def bump(self) -> int:
         self.version += 1
@@ -591,6 +632,22 @@ def cited_in_library(job_id: str, idx: int):
     return {"saved": found is not None, "key": found, "reading": bool(found and library.info(found).get("reading"))}
 
 
+@app.get("/api/jobs/{job_id}/refs-in-library")
+def cited_all_in_library(job_id: str):
+    """Which of the cited papers are in the library already (their indices), for the cards."""
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown paper.")
+    with job.lock:
+        refs = list(job.refs)
+    found = []
+    for i, ref in enumerate(refs):
+        parsed = ref["parsed"]
+        if _in_library(ref, parsed, resolver.ref_key(parsed)):
+            found.append(i)
+    return {"saved": found}
+
+
 def _in_library(ref: dict, parsed: dict, key: str) -> str | None:
     """The saved paper that a cited paper is: also one saved another way (dropped in, by arXiv link,
     or from another paper's reference list), matched by arXiv ID or title."""
@@ -629,6 +686,15 @@ def get_page(job_id: str, n: int, w: int = 1200):
     w = max(400, min(3200, round(w / 200) * 200))    # a few fixed sizes, so they can be cached
     return Response(job.render_page(n, w), media_type="image/jpeg",
                     headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/jobs/{job_id}/page/{n}/links")
+def get_page_links(job_id: str, n: int):
+    """The links of a page (web addresses, figure and section references), for reader mode."""
+    job = JOBS.get(job_id)
+    if not job or not job.pdf or not 0 <= n < len(job.paper.get("pages") or []):
+        raise HTTPException(404, "Unknown page.")
+    return JSONResponse(job.page_links(n), headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.get("/api/jobs/{job_id}/page/{n}/text")
@@ -794,6 +860,53 @@ def put_notes(job_id: str, notes: list[dict]):
         _keep(job)
         library.save_notes(job.key, notes)
     return {"ok": True, "count": len(notes)}
+
+
+def _clean_general(body: dict) -> list[str]:
+    """General notes as they are saved: one list of bullet points, without empty ones."""
+    return [str(b).strip() for b in (body.get("bullets") or [])[:1000] if str(b).strip()]
+
+
+@app.get("/api/jobs/{job_id}/authors")
+def get_authors(job_id: str):
+    """The authors of the open paper, to show which cited papers are by the same people."""
+    job = _job(job_id)
+    if job.authors is None:
+        found = (library.info(job.key).get("authors") if library.has(job.key) else None) \
+            or (job.known or {}).get("authors")
+        if not found and job.pdf:
+            try:
+                found = papermeta.detect(job.pdf, job.paper.get("title"))["authors"]
+            except Exception:
+                traceback.print_exc()
+        job.authors = [a for a in (found or []) if a and a != "Anonymous"]
+    return {"authors": job.authors}
+
+
+@app.get("/api/jobs/{job_id}/general")
+def get_general(job_id: str):
+    return JSONResponse({"bullets": library.general(_job(job_id).key)})
+
+
+@app.put("/api/jobs/{job_id}/general")
+def put_general(job_id: str, body: dict):
+    job = _job(job_id)
+    bullets = _clean_general(body)
+    if bullets or library.has(job.key):
+        _keep(job)
+        library.save_general(job.key, bullets)
+    return {"ok": True, "count": len(bullets)}
+
+
+@app.get("/api/library/{key}/general")
+def get_library_general(key: str):
+    return JSONResponse({"bullets": library.general(_lib_key(key))})
+
+
+@app.put("/api/library/{key}/general")
+def put_library_general(key: str, body: dict):
+    library.save_general(_lib_key(key), _clean_general(body))
+    return {"ok": True}
 
 
 @app.get("/api/jobs/{job_id}/review")

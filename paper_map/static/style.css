@@ -55,6 +55,8 @@ button, input { font: inherit; color: inherit; }
   transition: box-shadow .15s, transform .15s, opacity .2s;
 }
 .card:hover { box-shadow: var(--shadow-hi); transform: translateY(-2px); }
+/* already in the library: green border (1px border + 1px outline, so the card's content does not shift) */
+.card.in-lib:not(.hl):not(.selected):not(.hot) { border-color: #69db7c; outline: 1px solid #69db7c; }
 .card.hl { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-hi); }
 .card.selected { border-color: var(--accent); }
 .thumb {
@@ -276,6 +278,10 @@ body.reading .check.reader-only { display: flex; }
   font-family: "Times New Roman", Times, serif;
 }
 .r-text ::selection { background: rgba(59, 91, 219, .3); color: transparent; }
+/* clickable spots over the page: web addresses and references inside the paper (below the citation marks) */
+.r-links { position: absolute; z-index: 1; pointer-events: none; }
+.r-links a { position: absolute; pointer-events: auto; cursor: pointer; border-radius: 2px; }
+.r-links a:hover { background: rgba(59, 91, 219, .12); outline: 1px solid rgba(59, 91, 219, .35); }
 body.reading #zoom-level { cursor: pointer; }
 .r-page {
   position: absolute; background: #fff; box-shadow: 0 1px 3px rgba(20, 30, 50, .12), 0 6px 20px rgba(20, 30, 50, .08);
@@ -545,7 +551,7 @@ input.lib-folder-name:focus { border-color: var(--accent); outline: 2px solid va
 .lib-supp-add:hover { border-color: var(--accent); color: var(--accent); }
 /* the library and settings are pages of their own: no paper controls in the top bar */
 body.page-open #viewmode, body.page-open #paper-info, body.page-open #btn-back,
-body.page-open #controls .check { display: none !important; }
+body.page-open #controls .check, body.page-open #btn-general { display: none !important; }
 body.page-open #controls:not([hidden]) ~ #global-actions { margin-left: 0; }
 body.page-open #controls { margin-left: auto; }
 #btn-to-paper { display: inline-flex; align-items: center; gap: 4px; max-width: 420px; min-width: 0; }
@@ -809,3 +815,38 @@ body.page-open #btn-reading { display: none; }
 #lib-body .lib-paper:hover .lib-bm, .lib-bm:focus-visible { opacity: 1; }
 .lib-bm:hover { color: #9a6b00; border-color: #e0a800; }
 .lib-bm.on { opacity: 1; color: #c48a00; border-color: #f0c94d; background: #fff8e1; }
+
+/* ------------------------------------------------------------------ general notes: bullet points about a paper */
+#general-panel {
+  position: fixed; top: 68px; left: 16px; z-index: 26; width: 340px; max-height: calc(100vh - 92px); overflow-y: auto;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 12px;
+  box-shadow: 0 2px 6px rgba(20, 30, 50, .08), 0 8px 24px rgba(20, 30, 50, .12);
+}
+body.page-open #general-panel { display: none; }
+.general-head { display: flex; align-items: center; margin-bottom: 8px; }
+.general-head h3 { margin: 0; font-size: 14px; flex: 1; }
+#general-close { border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--ink-3); width: 26px; height: 26px; border-radius: 6px; }
+#general-close:hover { background: var(--bg); color: var(--ink); }
+#btn-general.on { border-color: var(--accent); color: var(--accent); }
+.gn-bullets { list-style: none; margin: 0; padding: 0; }
+.gn-bullets li { position: relative; padding: 0 22px 0 16px; }
+.gn-bullets li::before { content: "•"; position: absolute; left: 4px; top: 3px; color: var(--ink-2); font-size: 14px; line-height: 20px; }
+.gn-bullets .gn-wait { padding-left: 0; font-size: 12px; color: var(--ink-3); }
+.gn-bullets .gn-wait::before { content: none; }
+.gn-bullets textarea {
+  display: block; width: 100%; border: 0; background: none; resize: none; overflow: hidden; outline: none;
+  font: inherit; font-size: 13px; line-height: 20px; padding: 3px 2px; color: var(--ink);
+}
+.gn-bullets textarea::placeholder { color: var(--ink-3); }
+.gn-del { position: absolute; right: 0; top: 4px; border: 0; background: none; color: var(--ink-3); font-size: 15px; line-height: 1; cursor: pointer; width: 20px; height: 20px; border-radius: 5px; opacity: 0; }
+.gn-bullets li:hover .gn-del { opacity: 1; }
+.gn-bullets li:last-child .gn-del { display: none; }
+.gn-del:hover { background: rgba(0, 0, 0, .06); color: #c92a2a; }
+#panel .gn { margin-bottom: 6px; }
+
+/* authors in common with the open paper: highlighted name, and a small badge on the card */
+.same-author-name { background: #e5dbff; color: #5f3dc4; border-radius: 3px; padding: 0 3px; font-weight: 600; }
+.same-author {
+  position: absolute; left: 3px; top: 3px; z-index: 2; width: 15px; height: 15px; border-radius: 50%;
+  background: #7048e8; color: #fff; display: grid; place-items: center; box-shadow: 0 0 0 1.5px #fff;
+}

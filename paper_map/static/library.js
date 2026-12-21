@@ -298,10 +298,10 @@ async function previewLibraryPaper(key) {
   markPreviewed();
   const authors = p.authors?.length ? p.authors.join(", ") : "";
   const folder = LIB.data.folders.find((f) => f.id === p.folder)?.name || "";
-  const counts = [p.notes ? `${p.notes} note${p.notes === 1 ? "" : "s"}` : "", p.review ? "review started" : "", p.supp ? "+ supplementary" : ""].filter(Boolean).join(" · ");
+  const counts = [p.notes ? `${p.notes} note${p.notes === 1 ? "" : "s"}` : "", p.general ? `${p.general} paper note${p.general === 1 ? "" : "s"}` : "", p.review ? "review started" : "", p.supp ? "+ supplementary" : ""].filter(Boolean).join(" · ");
   $("#panel-body").innerHTML = `
     <h2 class="p-title">${esc(p.title)}</h2>
-    <div class="p-authors">${esc(authors)}</div>
+    <div class="p-authors">${key === state.paper?.key ? esc(authors) : authorsHtml(p.authors, authors)}</div>
     <div class="p-thumb">${p.teaser ? `<img src="/api/library/${esc(key)}/teaser?v=${esc(String(p.added || ""))}" alt="">` : `<div class="p-note" style="padding:14px">No teaser image.</div>`}</div>
     <div class="p-h">Abstract</div>
     <div class="p-abstract" id="lib-abstract"><span class="p-note">Reading the abstract…</span></div>
@@ -313,7 +313,10 @@ async function previewLibraryPaper(key) {
     <div class="p-venue" id="lib-venue-full" hidden></div>
     <div class="p-links"><button class="p-read" id="lib-open" title="Open this paper in the reader (or double-click the paper)">Open paper</button><button class="p-reading" id="lib-preview-reading"></button><span id="lib-links"></span></div>
     <div class="p-h">In your library</div>
-    <div class="p-note">${esc(folder || "Unsorted")}${p.path ? ` · <span class="lib-preview-path">${esc(p.path)}</span>` : ""}</div>`;
+    <div class="p-note">${esc(folder || "Unsorted")}${p.path ? ` · <span class="lib-preview-path">${esc(p.path)}</span>` : ""}</div>
+    <div class="p-h">Notes on this paper</div>
+    <div id="lib-general"></div>`;
+  mountGeneralNotes($("#lib-general"), { url: async () => `/api/library/${key}/general` }, (n) => { p.general = n; });
   $("#lib-open").onclick = () => openLibraryPaper(key);
   paintReading($("#lib-preview-reading"), !!p.reading);
   $("#lib-preview-reading").onclick = async () => {
