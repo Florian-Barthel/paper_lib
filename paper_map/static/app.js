@@ -451,6 +451,7 @@ function openPanel(idx, keepScroll = false) {
     </div>
     ${d.venue_full && d.venue_full !== d.venue ? `<div class="p-venue">${esc(d.venue_full)}</div>` : ""}
     <div class="p-links"><button class="p-read" data-read="${idx}" title="Open this paper in the reader, with its own citations">Read this paper</button><button class="p-save" data-save="${idx}" title="Save this paper to your library (without opening it)">+ Add to library</button><button class="p-reading" data-reading="${idx}"></button>${Object.entries(d.links || {}).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join("")}</div>
+    <div id="p-folder"></div>
     <div class="p-h">Notes on this paper</div>
     <div id="p-general"></div>
     <div class="p-h">Cited ${cites.length}× in this paper</div>
@@ -462,6 +463,7 @@ function openPanel(idx, keepScroll = false) {
   $("#panel-body").querySelectorAll("[data-save]").forEach((b) => { b.onclick = () => saveCited(+b.dataset.save, b); checkCitedSaved(idx, b); });
   $("#panel-body").querySelectorAll("[data-reading]").forEach((b) => { paintReading(b, false); b.onclick = () => toggleCitedReading(+b.dataset.reading, b); checkCitedReading(idx, b); });
   loadAbstract(idx);
+  showCitedFolder(idx);
   mountGeneralNotes($("#p-general"), citedGeneralSource(idx));
   const panel = $("#panel");
   panel.classList.remove("cited-by");
@@ -509,6 +511,20 @@ function citedGeneralSource(idx) {
   };
 }
 
+// a cited paper that is in the library: which folder it is in, to change with a dropdown
+async function showCitedFolder(idx) {
+  const job = state.jobId;
+  try {
+    const d = await (await fetch(`/api/jobs/${job}/refs/${idx}/library`)).json();
+    const box = $("#p-folder");
+    if (!d.saved || !box || job !== state.jobId || state.selected !== idx) return;
+    box.innerHTML = `<div class="p-h">In your library</div>
+      <div class="p-folder-row"><span class="p-note">Folder</span>${folderPicker(d.folders || [], d.folder || "")}</div>
+      ${d.path ? `<div class="p-note"><span class="lib-preview-path" id="p-path">${esc(d.path)}</span></div>` : ""}`;
+    bindFolderPicker(box.querySelector(".p-folder"), d.key, (path) => { if ($("#p-path")) $("#p-path").textContent = path || ""; });
+  } catch { /* not shown */ }
+}
+
 async function checkCitedSaved(idx, btn) {
   const job = state.jobId;
   try {
@@ -526,6 +542,7 @@ async function saveCited(idx, btn) {
     const d = await res.json();
     if (!res.ok) throw new Error(d.detail || res.statusText);
     markSaved(btn);
+    showCitedFolder(idx);
     toast(d.new ? `“${r.display.title}” added to the library.` : "Already in the library.", 2500);
   } catch (e) {
     btn.disabled = false;

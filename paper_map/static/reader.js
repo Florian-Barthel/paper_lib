@@ -474,7 +474,11 @@ function renderNotes() {
       relayoutSoon();
       if (!note.draft) saveNotes();
     });
-    ta.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); ta.blur(); } });
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); ta.blur(); }
+      // Enter saves the note and closes it (it is saved as you type); Shift+Enter makes a new line
+      else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.stopPropagation(); ta.blur(); }
+    });
     ta.addEventListener("blur", () => {
       if (!note.text.trim()) { setTimeout(() => removeNote(note.id), 0); return; }
       if (note.inline) setTimeout(() => toMargin(note), 0);     // written: off to the margin

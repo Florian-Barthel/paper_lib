@@ -876,3 +876,9 @@ body.page-library #lib-bar { display: flex; }
 #lib-bar .seg, #lib-bar .btn { flex-shrink: 0; }
 #lib-bar #lib-view { margin-left: auto; }
 #lib-bar #lib-new-folder { margin-left: 0; }
+
+/* the folder of a saved paper, in the side panel */
+.p-folder-row { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; }
+.p-folder { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+.p-folder:hover { border-color: var(--accent); }
+.p-folder:disabled { opacity: .6; }

@@ -283,6 +283,33 @@ function clearSuppDrop() {
   document.querySelectorAll(".lib-paper.supp-drop").forEach((x) => x.classList.remove("supp-drop"));
 }
 
+// the folder of a saved paper, as a dropdown (in the side panel): "Diffusion / Video" is the sub-folder Video of Diffusion
+const folderLabel = (id) => (id ? id.split("/").join(" / ") : "Unsorted");
+function folderPicker(ids, cur) {
+  const all = [...new Set([...ids, ...(cur ? [cur] : [])])].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  return `<select class="p-folder" data-cur="${esc(cur)}" title="Move this paper to another folder (it is moved on disk too)">
+    ${[...all, ""].map((id) => `<option value="${esc(id)}"${id === cur ? " selected" : ""}>${esc(folderLabel(id))}</option>`).join("")}</select>`;
+}
+// moves the paper when another folder is chosen; done(path) gets the PDF's new place
+function bindFolderPicker(sel, key, done) {
+  sel.onchange = async () => {
+    const to = sel.value;
+    sel.disabled = true;
+    try {
+      const r = await fetch(`/api/library/${key}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: to }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || r.statusText);
+      sel.dataset.cur = to;
+      toast(`Moved to ${folderLabel(to)}.`, 2000);
+      done?.(d.path, to);
+    } catch (err) {
+      sel.value = sel.dataset.cur;
+      toast(err.message, 4000);
+    }
+    sel.disabled = false;
+  };
+}
+
 // folders are real folders in the library folder; their id is their path there
 const folderUrl = (id) => "/api/library-folders/" + id.split("/").map(encodeURIComponent).join("/");
 
@@ -314,7 +341,7 @@ async function previewLibraryPaper(key) {
   LIB.previewKey = key;
   markPreviewed();
   const authors = p.authors?.length ? p.authors.join(", ") : "";
-  const folder = LIB.data.folders.find((f) => f.id === p.folder) ? p.folder.split("/").join(" / ") : "";
+  const known = LIB.data.folders.some((f) => f.id === p.folder) ? p.folder : "";
   const counts = [p.notes ? `${p.notes} note${p.notes === 1 ? "" : "s"}` : "", p.general ? `${p.general} paper note${p.general === 1 ? "" : "s"}` : "", p.review ? "review started" : "", p.supp ? "+ supplementary" : ""].filter(Boolean).join(" · ");
   $("#panel-body").innerHTML = `
     <h2 class="p-title">${esc(p.title)}</h2>
@@ -330,10 +357,16 @@ async function previewLibraryPaper(key) {
     <div class="p-venue" id="lib-venue-full" hidden></div>
     <div class="p-links"><button class="p-read" id="lib-open" title="Open this paper in the reader (or double-click the paper)">Open paper</button><button class="p-reading" id="lib-preview-reading"></button><span id="lib-links"></span></div>
     <div class="p-h">In your library</div>
-    <div class="p-note">${esc(folder || "Unsorted")}${p.path ? ` · <span class="lib-preview-path">${esc(p.path)}</span>` : ""}</div>
+    <div class="p-folder-row"><span class="p-note">Folder</span>${folderPicker(LIB.data.folders.map((f) => f.id), known)}</div>
+    ${p.path ? `<div class="p-note"><span class="lib-preview-path" id="lib-path">${esc(p.path)}</span></div>` : ""}
     <div class="p-h">Notes on this paper</div>
     <div id="lib-general"></div>`;
   mountGeneralNotes($("#lib-general"), { url: async () => `/api/library/${key}/general` }, (n) => { p.general = n; });
+  bindFolderPicker($("#panel-body .p-folder"), key, (path, to) => {
+    p.path = path; p.folder = to;
+    if ($("#lib-path")) $("#lib-path").textContent = path || "";
+    if (LIB.page === "library") renderLibrary();
+  });
   $("#lib-open").onclick = () => openLibraryPaper(key);
   paintReading($("#lib-preview-reading"), !!p.reading);
   $("#lib-preview-reading").onclick = async () => {

@@ -656,7 +656,10 @@ def cited_in_library(job_id: str, idx: int):
     job, ref, parsed, key = _cited(job_id, idx)
     opened = JOBS.get(OPENED.get(key) or "")
     found = _in_library(ref, parsed, key) or (opened.key if opened and library.has(opened.key) else None)
-    return {"saved": found is not None, "key": found, "reading": bool(found and library.info(found).get("reading"))}
+    path = library.info(found).get("pdf") if found else None
+    return {"saved": found is not None, "key": found, "reading": bool(found and library.info(found).get("reading")),
+            "path": path, "folder": path.rsplit("/", 1)[0] if path and "/" in path else "",
+            "folders": [f["id"] for f in library.folders()] if found else []}
 
 
 @app.get("/api/jobs/{job_id}/refs-in-library")
@@ -1059,7 +1062,7 @@ def patch_library_paper(key: str, body: dict):
             library.set_reading(key, bool(body["reading"]))
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e))
-    return {"ok": True}
+    return {"ok": True, "path": library.info(key).get("pdf")}
 
 
 @app.delete("/api/library/{key}")
