@@ -10,7 +10,7 @@ const MAP = {
   pollTimer: null,
 };
 
-const MAP_CARD = { l: { w: 150, h: 128 }, s: { w: 110, h: 34 } };
+const MAP_CARD = { l: { w: 150, h: 128 }, s: { w: 110, h: 98 } };      // both sizes show the teaser
 
 function mapHash(s) { return [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 17); }
 
@@ -178,7 +178,7 @@ async function renderMap() {
     const p = d.p, folder = known.has(p.folder) ? p.folder : "", c = colors[folder];
     const tint = c ? `--g-bg:${c[0]};--g-line:${c[1]};--g-ink:${c[2]};` : "";
     return `<div class="map-card" data-key="${esc(p.key)}" style="${tint}width:${d.w}px" title="${esc(p.title)}${folder ? "\n" + esc(folder.split("/").join(" / ")) : ""}">
-      ${LIB.size === "s" ? "" : `<div class="map-teaser">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : ""}</div>`}
+      <div class="map-teaser">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : ""}</div>
       <div class="lib-title">${venueTag(p)}<span class="lib-t">${esc(shortTitle(p.title))}</span></div>
     </div>`;
   }).join("");
@@ -269,7 +269,8 @@ function setupMap() {
     if (!stage || e.button !== 0 || e.target.closest(".map-zoom, .map-legend")) return;
     const card = e.target.closest(".map-card");
     MAP.dragging = true;
-    drag = { card, x: e.clientX, y: e.clientY, moved: false, start: card ? { ...MAP.pos.get(card.dataset.key) } : { x: MAP.view.x, y: MAP.view.y } };
+    // the cards stay where they are: dragging from a card pans the map, like dragging the background
+    drag = { card, x: e.clientX, y: e.clientY, moved: false, start: { x: MAP.view.x, y: MAP.view.y } };
     stage.setPointerCapture(e.pointerId);
     e.preventDefault();
   });
@@ -281,25 +282,19 @@ function setupMap() {
       return;
     }
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) {
-      drag.moved = true;
-      if (drag.card) closePanel();           // the preview is out of the way while a paper is moved
-    }
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
     if (!drag.moved) return;
-    if (drag.card) {                 // move the card (its links follow)
-      MAP.pos.set(drag.card.dataset.key, { x: drag.start.x + dx / MAP.view.k, y: drag.start.y + dy / MAP.view.k });
-      mapPlace();
-    } else {
-      MAP.view.x = drag.start.x + dx; MAP.view.y = drag.start.y + dy;
-      mapApplyView();
-    }
+    MAP.view.x = drag.start.x + dx; MAP.view.y = drag.start.y + dy;
+    mapApplyView();
   });
   box.addEventListener("pointerup", () => {
     if (!drag) return;
     const d = drag;
     drag = null;
     MAP.dragging = false;
-    if (!d.moved && d.card) previewLibraryPaper(d.card.dataset.key);
+    if (d.moved) return;                                  // a pan is not a click
+    if (d.card) previewLibraryPaper(d.card.dataset.key);
+    else closePanel();                                    // a click on the empty map
   });
   box.addEventListener("wheel", (e) => {
     const stage = e.target.closest?.(".map-stage");
@@ -320,8 +315,12 @@ function setupMap() {
     const chip = e.target.closest?.(".map-chip");
     const stage = box.querySelector(".map-stage");
     if (!stage) return;
-    stage.classList.toggle("focus", !!chip);
-    if (!chip) { if (!MAP.hover) mapHighlight(null); return; }
+    if (!chip) {                      // not on a legend chip (any more): back to what the pointer is on, if a card
+      if (MAP.onChip) { MAP.onChip = false; mapHighlight(MAP.hover); }
+      return;
+    }
+    MAP.onChip = true;
+    stage.classList.add("focus");
     const known = new Set(LIB.data.folders.map((f) => f.id));
     mapNodes().forEach((el) => {
       const p = LIB.data.papers.find((x) => x.key === el.dataset.key);
