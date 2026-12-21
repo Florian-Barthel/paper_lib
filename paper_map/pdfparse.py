@@ -23,7 +23,8 @@ from .refparse import clean, join_hyphenated, parse_reference, strip_label
 BOLD_FONT_RE = re.compile(r"bold|medi|semibold|black|heavy|cmbx|cmb\b|\.b\b|-b\b|demi", re.I)
 # heading titles start with a letter, or with something like "3D" / "2D"
 NUM_HEAD_RE = re.compile(r"^((?:\d{1,2})(?:\.\d{1,2}){0,3})\.?\s+((?:[A-Za-zÀ-ɏ]|\d{1,2}[A-Z]).{1,90})$")
-APPX_HEAD_RE = re.compile(r"^([A-Z](?:\.\d{1,2}){0,3})\.?\s+([A-ZÀ-ɏ].{1,90})$")
+# appendix headings: "A", "A.1", and supplementary sections numbered on from the paper's: "S7", "S10"
+APPX_HEAD_RE = re.compile(r"^([A-Z]\d{0,2}(?:\.\d{1,2}){0,3})\.?\s+([A-ZÀ-ɏ].{1,90})$")
 UNNUMBERED = {
     "abstract", "introduction", "related work", "related works", "conclusion", "conclusions",
     "discussion", "acknowledgements", "acknowledgments", "acknowledgement", "acknowledgment",
