@@ -881,6 +881,8 @@ def rename_folder(fid: str, name: str) -> str:
         os.replace(src, dst)
         nid = _rel(dst)
         _repoint(fid, nid)
+        _rename_in_layout(fid, nid)
+        _rename_colour(fid, nid)
         return nid
 
 
@@ -1084,7 +1086,81 @@ def listing() -> dict:
         _filler = threading.Thread(target=_fill_missing, args=(missing, preprints), daemon=True)
         _filler.start()
     return {"root": str(root()), "folders": folders(papers), "papers": papers, "pending": bool(missing),
-            "stacks": stack_names()}
+            "stacks": stack_names(), "colors": folder_colours(), **_layout_fields()}
+
+
+# ---------------------------------------------------------------------------- the Map's layout
+# Where each folder is on the library's Map, in cells of its grid (a cell is one card): x, y, its width
+# and height (the title row is one of them), z (later ones on top). A sub-folder's place is counted
+# from the top-left cell below its folder's title. Kept in .paper-map/map-layout.json, so it syncs.
+
+
+def map_layout() -> dict:
+    d = _read(root() / DATA / "map-layout.json", {})
+    return d if isinstance(d, dict) else {}
+
+
+def save_map_layout(folders: dict, stamp: float = 0) -> None:
+    out = {}
+    for fid, r in folders.items():
+        if not isinstance(fid, str) or not isinstance(r, dict):
+            raise ValueError("Not a layout.")
+        try:
+            out[fid[:500]] = {k: int(r[k]) for k in ("x", "y", "w", "h")} | {"z": int(r.get("z") or 0)}
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("Not a layout.")
+    with _lock:
+        _write(root() / DATA / "map-layout.json", {"folders": out, "stamp": float(stamp or time.time() * 1000)})
+
+
+def _layout_fields() -> dict:
+    lay = map_layout()
+    stamp = lay.get("stamp")
+    return {"layout": lay.get("folders") or {}, "layout_stamp": stamp if isinstance(stamp, (int, float)) else 0}
+
+
+def _rename_in_layout(old: str, new: str) -> None:
+    """A renamed folder (and what is in it) keeps its place on the Map."""
+    with _lock:
+        lay = map_layout()
+        fs = lay.get("folders")
+        if not isinstance(fs, dict):
+            return
+        moved = {(new + k[len(old):] if k == old or k.startswith(old + "/") else k): v for k, v in fs.items()}
+        if moved != fs:
+            _write(root() / DATA / "map-layout.json", {"folders": moved, "stamp": time.time() * 1000})
+
+
+# ---------------------------------------------------------------------------- folder colours
+# Each top-level folder keeps its colour (a number: which of the app's colours), so adding, renaming or
+# removing a folder does not change the colours of the others. Kept in .paper-map/colors.json; the app
+# gives a folder without one the colour used least.
+
+
+def folder_colours() -> dict:
+    d = _read(root() / DATA / "colors.json", {})
+    return {k: v for k, v in d.items() if isinstance(k, str) and isinstance(v, int)} if isinstance(d, dict) else {}
+
+
+def save_folder_colours(colours: dict) -> None:
+    out = {}
+    for k, v in colours.items():
+        if not isinstance(k, str) or isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < 1000:
+            raise ValueError("Not a colour.")
+        out[k[:500]] = v
+    with _lock:
+        _write(root() / DATA / "colors.json", out)
+
+
+def _rename_colour(old: str, new: str) -> None:
+    """A renamed top-level folder keeps its colour."""
+    if "/" in old:
+        return
+    with _lock:
+        cs = folder_colours()
+        if old in cs:
+            cs[new] = cs.pop(old)
+            _write(root() / DATA / "colors.json", cs)
 
 
 # ---------------------------------------------------------------------------- stacks

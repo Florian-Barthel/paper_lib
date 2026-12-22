@@ -1076,6 +1076,27 @@ def delete_library_paper(key: str):
 
 
 # A stack: papers that belong together (DINO, DINOv2), shown in the library as one card.
+@app.put("/api/library-colors")
+def put_folder_colours(body: dict):
+    """Which colour each top-level folder has (library.folder_colours)."""
+    try:
+        library.save_folder_colours(body.get("colors") or {})
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.put("/api/library-layout")
+def put_map_layout(body: dict):
+    """The Map's layout: where each folder is (library.map_layout)."""
+    try:
+        stamp = body.get("stamp")
+        library.save_map_layout(body.get("folders") or {}, stamp if isinstance(stamp, (int, float)) else 0)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
 @app.post("/api/library-stacks")
 def create_stack(body: dict):
     keys = [_lib_key(str(k)) for k in body.get("keys") or []]

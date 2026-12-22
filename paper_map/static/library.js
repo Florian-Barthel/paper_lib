@@ -163,13 +163,31 @@ const GROUP_COLORS = [
   ["#f3f9de", "#cbd3a7", "#565f00"], ["#caf2e7", "#8ad2bf", "#046756"], ["#f8e8ff", "#d7bce2", "#77368f"], ["#ebd6ea", "#cdaacb", "#823181"],
   ["#f6e2bc", "#dab976", "#70530b"], ["#ffdafd", "#e5aae2", "#823181"], ["#abf6ea", "#3ed8c7", "#05665d"], ["#d2def6", "#a4b8de", "#2b51aa"],
 ];
+// Each top-level folder keeps its colour (kept in the library: LIB.data.colors, a number per folder),
+// so adding, renaming or removing a folder leaves the others' colours as they are. The first time, the
+// colours are given as they always were (by name); after that a new folder gets the colour used least
+// (the first of those). A folder inside another one has its parent's colour.
 function groupColors(ids) {
   const out = {};
-  // a folder inside another one has its parent's colour
   const tops = [...new Set([...ids].map((id) => id.split("/")[0]))].sort((x, y) => x.localeCompare(y));
-  const own = {};
-  tops.forEach((id, i) => { own[id] = GROUP_COLORS[i % GROUP_COLORS.length]; });
-  for (const id of ids) out[id] = own[id.split("/")[0]];
+  const N = GROUP_COLORS.length;
+  const kept = LIB.data?.colors || {};
+  const first = !Object.keys(kept).length;
+  const has = {};
+  for (const id of tops) if (Number.isInteger(kept[id])) has[id] = kept[id] % N;
+  tops.forEach((id, i) => {
+    if (id in has) return;
+    if (first) { has[id] = i % N; return; }
+    const used = Array(N).fill(0);
+    for (const v of Object.values(has)) used[v]++;
+    has[id] = used.indexOf(Math.min(...used));
+  });
+  for (const id of ids) out[id] = GROUP_COLORS[has[id.split("/")[0]]];
+  // what changed (a new folder, one that is gone) is kept in the library
+  if (LIB.data && tops.length && (tops.some((id) => kept[id] !== has[id]) || Object.keys(kept).some((id) => !(id in has)))) {
+    LIB.data.colors = has;
+    fetch("/api/library-colors", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ colors: has }) }).catch(() => {});
+  }
   return out;
 }
 
@@ -230,21 +248,27 @@ async function renderLibrary() {
   const box = $("#lib-body");
   // never rebuild the list under the user's hands: a drag would lose its card (and be cancelled), a
   // rename or an open menu would close, a paper just moved on the Map would jump back while its file is
-  // still being moved. Do it once they are done.
-  if (LIB.dragging || LIB.moving || box.querySelector(".lib-paper.menu") || document.activeElement?.matches?.("#lib-body input.lib-folder-name, #lib-body input.lib-stack-name")) {
+  // still being moved. Do it once they are done. (Asked before the library is read, and again once it
+  // is: a drag may have begun while it was read.)
+  const busy = () => LIB.dragging || LIB.moving || MAP.dragging || box.querySelector(".lib-paper.menu") || document.activeElement?.matches?.("#lib-body input.lib-folder-name, #lib-body input.lib-stack-name, #lib-body input.fmap-rename");
+  const later = () => {
     LIB.renderLater = true;
     clearTimeout(LIB.laterTimer);
     if (!LIB.dragging) LIB.laterTimer = setTimeout(() => { if (LIB.page === "library") renderLibrary(); }, 1500);
-    return;
-  }
+  };
+  if (busy()) { later(); return; }
   LIB.renderLater = false;
+  let data;
   try {
     const r = await fetch("/api/library");
-    LIB.data = await r.json();
+    data = await r.json();
   } catch {
+    if (busy()) { later(); return; }
     box.innerHTML = `<p class="lib-empty">Could not read the library.</p>`;
     return;
   }
+  if (busy()) { later(); return; }
+  LIB.data = data;
   const { papers, folders, root } = LIB.data;
   applyLibView();
   // venue and authors of papers saved before they were kept are being found: show them when ready
@@ -523,6 +547,19 @@ async function folderCall(url, method, body) {
   return d;
 }
 
+// delete a folder (asked first): its papers and sub-folders move up one level
+async function deleteFolderAsk(id) {
+  const f = LIB.data.folders.find((x) => x.id === id);
+  if (!f) return;
+  const where = f.parent ? `the folder “${f.parent.split("/").pop()}”` : "the library folder itself (Unsorted)";
+  if (!confirm(`Delete the folder “${f.name}”?\n\nIts papers and sub-folders move up to ${where}; the folder is deleted from disk if nothing else is left in it.`)) return;
+  try {
+    const d = await folderCall(folderUrl(id), "DELETE");
+    if (!d.removed) toast(`The folder “${f.name}” still has other files in it, so it was kept on disk.`, 5000);
+  } catch (err) { toast(err.message, 4000); }
+  renderLibrary();
+}
+
 async function moveToFolder(key, folder) {
   await fetch(`/api/library/${key}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder }) });
   renderLibrary();
@@ -776,6 +813,7 @@ function setupLibrary() {
   });
 
   $("#lib-new-folder").onclick = async () => {
+    if (LIB.view === "map") { fmapNewFolder(); return; }       // the Map: in the middle of the view
     let id;
     try { ({ id } = await folderCall("/api/library-folders", "POST", { name: "New folder" })); } catch (e) { toast(e.message, 4000); return; }
     await renderLibrary();
@@ -865,17 +903,7 @@ function setupLibrary() {
       return;
     }
     const fdel = e.target.closest(".lib-folder-del");
-    if (fdel) {
-      const f = LIB.data.folders.find((x) => x.id === fdel.dataset.id);
-      const where = f.parent ? `the folder “${f.parent.split("/").pop()}”` : "the library folder itself (Unsorted)";
-      if (!confirm(`Delete the folder “${f.name}”?\n\nIts papers and sub-folders move up to ${where}; the folder is deleted from disk if nothing else is left in it.`)) return;
-      try {
-        const d = await folderCall(folderUrl(fdel.dataset.id), "DELETE");
-        if (!d.removed) toast(`The folder “${f.name}” still has other files in it, so it was kept on disk.`, 5000);
-      } catch (err) { toast(err.message, 4000); }
-      renderLibrary();
-      return;
-    }
+    if (fdel) { deleteFolderAsk(fdel.dataset.id); return; }
     if (e.target.closest(".lib-actions, .lib-folder-head, .lib-stack-head, .lib-supp, .lib-more, .lib-bm")) return;
     const row = e.target.closest(".lib-paper");
     if (row?.dataset.stack) { openStack(row.dataset.stack); return; }          // a stack card opens the stack
@@ -883,7 +911,9 @@ function setupLibrary() {
   });
   body.addEventListener("dblclick", (e) => {
     if (e.target.closest?.(".lib-actions, .lib-folder-head, .lib-stack-head, .lib-supp, .lib-more, .lib-bm, input, select")) return;
-    const row = e.target.closest?.(".lib-paper, .map-card");
+    // (on the maps, the double click comes from the map, which holds the pointer: the card under it)
+    const at = e.target.closest?.(".map-stage") ? document.elementFromPoint(e.clientX, e.clientY) : e.target;
+    const row = at?.closest?.(".lib-paper, .map-card");
     if (row) openLibraryPaper(row.dataset.key);
   });
   body.addEventListener("change", (e) => {

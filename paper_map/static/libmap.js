@@ -229,7 +229,9 @@ function mapPlace() {
 
 function mapApplyView() {
   const w = $("#lib-body .map-world");
-  if (w) w.style.transform = `translate(${MAP.view.x}px, ${MAP.view.y}px) scale(${MAP.view.k})`;
+  if (!w) return;
+  w.style.transform = `translate(${MAP.view.x}px, ${MAP.view.y}px) scale(${MAP.view.k})`;
+  w.style.setProperty("--k", MAP.view.k);            // for what keeps its size on screen (a folder's resize edges)
 }
 
 function mapFit() {
@@ -274,11 +276,26 @@ function mapHighlight(key) {
 function setupMap() {
   const box = $("#lib-body");
   let drag = null;
+  fmapSetupFolders(box);
   box.addEventListener("pointerdown", (e) => {
+    // a folder's name being edited is saved by a click anywhere else (the map keeps the focus where it
+    // is, so it is let go of here)
+    const editing = document.activeElement;
+    if (editing?.matches?.(".fmap-rename") && !e.target.closest?.(".fmap-rename")) editing.blur();
     const stage = e.target.closest?.(".map-stage");
-    if (!stage || e.button !== 0 || e.target.closest(".map-zoom, .map-legend")) return;
+    if (!stage || e.button !== 0 || e.target.closest(".map-zoom, .map-legend, .fmap-acts, .fmap-act, .fmap-rename")) return;
     const card = e.target.closest(".map-card");
     MAP.dragging = true;
+    // Map: a folder's top bar moves the folder, its bottom-right corner resizes it (a folder under others
+    // is moved by the tag with its name); dragging anywhere else, its title too, pans the map
+    const grip = LIB.view === "map" && e.target.closest(".fmap-rs, .fmap-under-tag, .fmap-bar");
+    const folder = grip && (grip.closest(".fmap-folder") || box.querySelector(`.fmap-folder[data-folder="${CSS.escape(grip.dataset.folder)}"]`));
+    if (folder) {
+      drag = { folder, mode: grip.dataset.rs || "move", x: e.clientX, y: e.clientY, moved: false };
+      stage.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      return;
+    }
     // the cards stay where they are: dragging from a card pans the map, like dragging the background.
     // On the Map, the paper shown in the side panel is carried instead (to drop it on a folder).
     const carry = LIB.view === "map" && card && card.dataset.key === LIB.previewKey && $("#panel").classList.contains("open");
@@ -297,27 +314,40 @@ function setupMap() {
     // the mouse moves with no button held: the release was missed (outside the window, say); the drag
     // ends where it is, nothing is dropped
     if (e.pointerType === "mouse" && !e.buttons) { cancelDrag(); return; }
+    dragTo(e);
+  });
+  // the drag follows the pointer (also with where it is released: a fast drag is released before the
+  // browser has told all of its moves)
+  const dragTo = (e) => {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
     if (!drag.moved) return;
     if (drag.carry) { fmapCarryMove(drag, e); return; }
+    if (drag.folder) { fmapArrangeMove(drag, e); return; }
     MAP.view.x = drag.start.x + dx; MAP.view.y = drag.start.y + dy;
     mapApplyView();
-  });
+  };
+  // a library read that came during the drag (and waited for it) is drawn now
+  const afterDrag = () => { if (LIB.renderLater) setTimeout(() => { if (!MAP.dragging && LIB.page === "library") renderLibrary(); }, 0); };
   const cancelDrag = () => {
     if (!drag) return;
     const d = drag;
     drag = null;
     MAP.dragging = false;
+    afterDrag();
     if (d.carry && d.ghost) { d.target?.classList.remove("drop"); d.target = null; d.armed = false; fmapCarryEnd(d); }
+    if (d.folder && d.moved) fmapArrangeEnd(d);        // the folder stays where it was taken (never back)
   };
   box.addEventListener("pointercancel", cancelDrag);
-  box.addEventListener("pointerup", () => {
+  box.addEventListener("pointerup", (e) => {
     if (!drag) return;
+    dragTo(e);
     const d = drag;
     drag = null;
     MAP.dragging = false;
+    afterDrag();
     if (d.carry && d.moved) { fmapCarryEnd(d); return; }
+    if (d.folder && d.moved) { fmapArrangeEnd(d); return; }
     if (d.moved) return;                                  // a pan is not a click
     if (d.card?.dataset.stack) previewStack(d.card.dataset.stack, d.card.dataset.key);   // a stack: its panel
     else if (d.card) previewLibraryPaper(d.card.dataset.key);
@@ -348,12 +378,7 @@ function setupMap() {
     const z = e.target.closest?.(".map-zoom button");
     if (!z) return;
     const stage = box.querySelector(".map-stage");
-    if (z.dataset.z === "pack") {                     // Map: forget the folders' places, pack them anew
-      try { localStorage.removeItem(fmapStore()); } catch { /* private */ }
-      renderFolderMap();
-      mapFit();
-      return;
-    }
+    if (z.dataset.z === "pack") { fmapPackAnew(); return; }      // Map: all folders arranged anew
     if (z.dataset.z === "fit") mapFit();
     else mapZoomAt(z.dataset.z === "in" ? 1.3 : 1 / 1.3, stage.clientWidth / 2, stage.clientHeight / 2);
   });
