@@ -355,20 +355,33 @@ function renderFolderMap() {
   nodes.set("", { id: "", name: "Unsorted", label: "Unsorted", parent: null, papers: [], subs: [] });
   for (const p of papers) nodes.get(folderOf(p)).papers.push(p);
   for (const n of nodes.values()) n.papers.sort(byDate);
+  // hidden folders (Visible groups) are left out, with what is in them
   const tops = [];
   for (const n of nodes.values()) {
+    if (LIB.hidden.has(n.id)) continue;
     if (n.parent && nodes.has(n.parent)) nodes.get(n.parent).subs.push(n);
     else tops.push(n);
   }
   const depth = (n, d) => { n.depth = d; n.subs.sort((a, b) => a.name.localeCompare(b.name)); n.subs.forEach((s) => depth(s, d + 1)); n.total = n.papers.length + n.subs.reduce((t, s) => t + s.total, 0); };
   tops.forEach((n) => depth(n, 0));
   const shown = tops.filter((n) => n.total || n.id);           // Unsorted only when it holds papers
+  if (!shown.length) {
+    box.innerHTML = `<p class="lib-empty">All folders are hidden. Choose some with <b>Visible groups</b> in the top bar.</p>`;
+    return;
+  }
 
-  const mem = fmapMemory();
+  // with folders hidden, the rest is packed anew (from a copy of the kept places, which stay as they are
+  // for when all are shown again): the folders in the top level, and the insides with sub-folders hidden
+  const saved = fmapMemory(), hiding = [...LIB.hidden].filter((id) => nodes.has(id));
+  const mem = hiding.length ? JSON.parse(JSON.stringify(saved)) : saved;
+  if (hiding.length) {
+    delete mem.top;
+    for (const id of hiding) { const n = nodes.get(id); if (n.parent) delete mem["in:" + n.parent]; }
+  }
   for (const n of shown) fmapSize(n, "top", mem, card);
   const lay = fmapArrange(shown.map((n) => ({ id: n.id, c: n.c, w: n.w, h: n.h, opts: n.opts, all: n.all })), "top", FMAP.space, 1.6, mem, "all");
   for (const n of shown) { const q = lay.at.get(n.id); Object.assign(n, { c: q.c, w: q.w, h: q.h }); }
-  fmapSave(mem);
+  if (!hiding.length) fmapSave(mem);
   // gaps between folders are filled; at the map's outer edge a folder grows by at most 60 % of its size
   fmapStretch([...lay.at.values()], lay.w, lay.h, FMAP.space, () => false, 0.6);
   for (const n of shown) { const q = lay.at.get(n.id); n.w = q.w; n.h = q.h; fmapFill(n); }
@@ -380,7 +393,7 @@ function renderFolderMap() {
   MAP.view = MAP.views.map || null;
   box.innerHTML = `<div class="map-stage fmap">
       <div class="map-world">${html}</div>
-      <div class="map-help">${papers.length} papers in ${shown.length} folders · drag to pan, wheel to zoom · drag the selected paper onto a folder to move it there · the folders keep their places; ↻ arranges them anew</div>
+      <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hiding.length ? ` (${hiding.length} hidden)` : ""} · drag to pan, wheel to zoom · drag the selected paper onto a folder to move it there · the folders keep their places; ↻ arranges them anew</div>
       <div class="map-zoom"><button data-z="in" title="Zoom in">+</button><button data-z="fit" title="Show all">⤢</button><button data-z="out" title="Zoom out">−</button><button data-z="pack" title="Arrange the folders anew, packed as tightly as possible">↻</button></div>
     </div>`;
   fitMapTitles();

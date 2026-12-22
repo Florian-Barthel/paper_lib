@@ -12,9 +12,9 @@ its teaser and abstract.
 I never remember a paper's title, but I always remember its teaser image. That is why every paper in the library is
 saved with a small teaser thumbnail.
 
-<img src="assets/library-grid.png" width="720" alt="The library in grid view: folders as coloured areas, each paper with its Figure 1">
+<img src="assets/teaser.jpg" width="720" alt="The library on the Map: every folder a coloured box of its papers, sub-folders inside it, each paper with its Figure 1">
 
-*The library as a grid: every folder a coloured area, every paper with its Figure 1.*
+*The library on the Map: every folder a coloured box of its papers (sub-folders inside it), every paper with its Figure 1.*
 
 ## Features
 
@@ -80,7 +80,9 @@ cached in `.cache`, so a paper opens instantly the second time.
 
 **Library** (top left) shows the saved papers with their Figure 1. The top bar holds the count, the library folder
 and the controls: **List / Grid / Map / Connections**, **Large / Small**, **Conferences** (shows or hides the conference
-tags on the cards), **Tiles** (Map only), **Grayscale** (all teaser images in grey), **Collapse all**, **Reading list**, **New folder**,
+tags on the cards), **Tiles** (Map only), **Visible groups** (an eye per folder and sub-folder shows or hides it; Alt+click shows
+only that one; the Map packs the folders still shown anew, without gaps, and keeps its places for when all are
+shown again), **Collapse all**, **Reading list**, **New folder**,
 **Add paper**. Adding a paper that is in the library already adds nothing: the library says so, opens its
 preview and shows where it is.
 

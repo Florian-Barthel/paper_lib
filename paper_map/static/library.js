@@ -11,23 +11,7 @@ const LIB = {
   venues: (() => { try { return localStorage.getItem("paper-map-lib-venues") !== "off"; } catch { return true; } })(),
   // Map: each folder's papers as a grid of image cells instead of cards
   tiles: (() => { try { return localStorage.getItem("paper-map-lib-tiles") === "on"; } catch { return false; } })(),
-  // all teaser images in grey
-  gray: (() => { try { return localStorage.getItem("paper-map-lib-gray") === "on"; } catch { return false; } })(),
 };
-
-const GRAY_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>`;
-
-// grey teasers: a class on the library, so no redraw is needed
-function paintGray() {
-  const b = $("#lib-gray");
-  if (!b) return;
-  b.classList.toggle("on", LIB.gray);
-  b.innerHTML = `${GRAY_SVG}<span>Grayscale</span>`;
-  b.setAttribute("aria-pressed", String(LIB.gray));
-  b.title = LIB.gray ? "Show the teaser images in colour again" : "Show all teaser images in grey";
-  $("#lib-body").classList.toggle("gray", LIB.gray);
-  document.body.classList.toggle("lib-gray", LIB.gray);          // and in a library paper's side panel
-}
 
 const TILES_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 4h16v16H4zM4 12h16M12 4v16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 
@@ -79,6 +63,7 @@ function applyLibView() {
   if (typeof paintReadingFilter === "function") paintReadingFilter();
   paintFoldAll();
   paintTiles();
+  paintGroupsButton();
 }
 
 // ---------------------------------------------------------------------------- pages
@@ -317,6 +302,7 @@ async function renderLibrary() {
     </section>`;
   };
   box.innerHTML = shown.map((g) => folderHtml(g, false)).join("") + (reading ? "" : `<div class="lib-new-drop" title="Drop a paper here to put it in a new folder, or click to make an empty one"><b>＋ New folder</b><span>Drop a paper here</span></div>`);
+  paintHiddenSections();
   balanceRegions();
   markPreviewed();
   paintFoldAll();
@@ -503,7 +489,7 @@ async function previewLibraryPaper(key) {
   $("#panel-body").innerHTML = `
     <h2 class="p-title">${esc(p.title)}</h2>
     <div class="p-authors">${key === state.paper?.key ? esc(authors) : authorsHtml(p.authors, authors)}</div>
-    <div class="p-thumb lib-thumb">${p.teaser ? `<img src="/api/library/${esc(key)}/teaser?v=${esc(String(p.added || ""))}" alt="">` : `<div class="p-note" style="padding:14px">No teaser image.</div>`}</div>
+    <div class="p-thumb ">${p.teaser ? `<img src="/api/library/${esc(key)}/teaser?v=${esc(String(p.added || ""))}" alt="">` : `<div class="p-note" style="padding:14px">No teaser image.</div>`}</div>
     <div class="p-h">Abstract</div>
     <div class="p-abstract" id="lib-abstract"><span class="p-note">Reading the abstract…</span></div>
     <div class="p-meta">
@@ -582,12 +568,8 @@ function setupLibrary() {
     try { localStorage.setItem("paper-map-lib-venues", LIB.venues ? "on" : "off"); } catch { /* private */ }
     paintVenues();
   });
-  paintGray();
-  $("#lib-gray").addEventListener("click", () => {
-    LIB.gray = !LIB.gray;
-    try { localStorage.setItem("paper-map-lib-gray", LIB.gray ? "on" : "off"); } catch { /* private */ }
-    paintGray();
-  });
+  paintGroupsButton();
+  $("#lib-groups").addEventListener("click", (e) => { e.stopPropagation(); toggleGroupsMenu(); });
   paintTiles();
   $("#lib-tiles").addEventListener("click", () => {
     LIB.tiles = !LIB.tiles;
@@ -943,3 +925,137 @@ function setupSettings() {
     }
   };
 }
+
+// ---------------------------------------------------------------------------- visible groups
+// Folders can be hidden (top bar: Visible groups, an eye per folder): in the list and grid their boxes
+// are left out, the Map packs the folders still shown anew, without gaps. A hidden folder's sub-folders
+// are hidden with it. Kept in the browser; "" is Unsorted.
+LIB.hidden = (() => { try { return new Set(JSON.parse(localStorage.getItem("paper-map-lib-hidden") || "[]")); } catch { return new Set(); } })();
+function saveHidden() { try { localStorage.setItem("paper-map-lib-hidden", JSON.stringify([...LIB.hidden])); } catch { /* private */ } }
+
+// whether a folder is hidden: it, or a folder it is in
+function groupHidden(id) {
+  if (LIB.hidden.has(id)) return true;
+  for (let i = id.lastIndexOf("/"); i > 0; i = id.lastIndexOf("/", i - 1)) if (LIB.hidden.has(id.slice(0, i))) return true;
+  return false;
+}
+
+const EYE_SVG = {
+  on: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`,
+  off: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 4l16 16M9.9 5.7A10 10 0 0 1 12 5.5C18.4 5.5 22 12 22 12a17 17 0 0 1-3 3.8M6.3 7.4A17 17 0 0 0 2 12s3.6 6.5 10 6.5a9.6 9.6 0 0 0 4.3-1M9.9 9.9a3 3 0 0 0 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+};
+
+// the folders, as a tree in the library's order (Unsorted last)
+function groupTree() {
+  const { papers, folders } = LIB.data || { papers: [], folders: [] };
+  const known = new Set(folders.map((f) => f.id));
+  const count = (id) => papers.filter((p) => { const f = known.has(p.folder) ? p.folder : ""; return id ? f === id || f.startsWith(id + "/") : !f; }).length;
+  const out = [];
+  const walk = (parent, depth) => folders.filter((f) => (f.parent || "") === parent).sort((a, b) => a.name.localeCompare(b.name))
+    .forEach((f) => { out.push({ id: f.id, name: f.name, depth, n: count(f.id) }); walk(f.id, depth + 1); });
+  walk("", 0);
+  out.push({ id: "", name: "Unsorted", depth: 0, n: count("") });
+  return out;
+}
+
+function paintGroupsButton() {
+  const b = $("#lib-groups");
+  if (!b) return;
+  b.hidden = LIB.view === "connections";
+  const tree = groupTree(), tops = tree.filter((g) => !g.depth);
+  const hiddenN = tree.filter((g) => LIB.hidden.has(g.id)).length;        // the ones hidden themselves
+  const shownTops = tops.filter((g) => !LIB.hidden.has(g.id)).length;
+  b.classList.toggle("on", hiddenN > 0);
+  b.innerHTML = `${EYE_SVG.on}<span>Visible groups</span>${hiddenN ? `<span class="lib-groups-n">${shownTops}/${tops.length}</span>` : ""}`;
+  b.title = hiddenN ? `${hiddenN} folder${hiddenN === 1 ? " is" : "s are"} hidden: choose which folders are shown` : "Choose which folders are shown";
+  if (b.hidden) closeGroupsMenu();
+}
+
+// list and grid: the boxes of hidden folders are left out (no redraw needed)
+function paintHiddenSections() {
+  document.querySelectorAll("#lib-body .lib-folder").forEach((s) => { s.hidden = groupHidden(s.dataset.folder || ""); });
+}
+
+function applyHiddenGroups() {
+  saveHidden();
+  paintGroupsButton();
+  if (LIB.view === "map" && LIB.data) { renderFolderMap(); mapFit(); }      // packed anew, all of it in view
+  else { paintHiddenSections(); requestAnimationFrame(balanceRegions); paintFoldAll(); }
+  paintGroupsMenu();
+}
+
+function closeGroupsMenu() {
+  $("#lib-groups-pop")?.remove();
+  $("#lib-groups")?.setAttribute("aria-expanded", "false");
+}
+
+function toggleGroupsMenu() {
+  if ($("#lib-groups-pop")) { closeGroupsMenu(); return; }
+  const pop = document.createElement("div");
+  pop.id = "lib-groups-pop";
+  pop.setAttribute("role", "dialog");
+  pop.setAttribute("aria-label", "Visible groups");
+  document.body.appendChild(pop);
+  const r = $("#lib-groups").getBoundingClientRect();
+  pop.style.top = r.bottom + 6 + "px";
+  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 308)) + "px";
+  $("#lib-groups").setAttribute("aria-expanded", "true");
+  paintGroupsMenu();
+  pop.addEventListener("change", (e) => {
+    const id = e.target.dataset?.id;
+    if (id === undefined) return;
+    if (e.target.checked) LIB.hidden.delete(id); else LIB.hidden.add(id);
+    applyHiddenGroups();
+  });
+  pop.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const all = groupTree();
+    if (b.dataset.act === "all") LIB.hidden.clear();
+    else all.filter((g) => !g.depth).forEach((g) => LIB.hidden.add(g.id));
+    applyHiddenGroups();
+  });
+  // Alt+click on a folder's eye: only that folder (and the folders it is in) shown
+  pop.addEventListener("click", (e) => {
+    const inp = e.target.closest("label")?.querySelector("input");
+    if (!e.altKey || !inp) return;
+    e.preventDefault();
+    const id = inp.dataset.id, tree = groupTree();
+    LIB.hidden = new Set(tree.filter((g) => !g.depth && g.id !== id.split("/")[0] && !(g.id === "" && id === "")).map((g) => g.id));
+    if (id.includes("/")) {          // a sub-folder: its siblings (and theirs, up the tree) hidden too
+      const parts = id.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        const parent = parts.slice(0, i).join("/"), keep = parts.slice(0, i + 1).join("/");
+        tree.filter((g) => g.id.startsWith(parent + "/") && g.id.split("/").length === i + 1 && g.id !== keep).forEach((g) => LIB.hidden.add(g.id));
+      }
+    }
+    applyHiddenGroups();
+  }, true);
+}
+
+function paintGroupsMenu() {
+  const pop = $("#lib-groups-pop");
+  if (!pop) return;
+  const tree = groupTree();
+  const colors = groupColors((LIB.data?.folders || []).map((f) => f.id));
+  const top = (id) => id.split("/")[0];
+  const keep = pop.querySelector(".gv-list")?.scrollTop || 0;
+  pop.innerHTML = `
+    <div class="gv-head"><b>Visible groups</b><span class="gv-acts"><button data-act="all" type="button">Show all</button><button data-act="none" type="button">Hide all</button></span></div>
+    <div class="gv-list">${tree.map((g) => {
+      const on = !LIB.hidden.has(g.id), byParent = on && groupHidden(g.id), c = colors[top(g.id)];
+      return `<label class="gv-row${on ? "" : " off"}${byParent ? " dim" : ""}" style="padding-left:${8 + g.depth * 18}px" title="${byParent ? "Hidden with the folder it is in" : "Show or hide this folder (Alt+click: only this one)"}">
+        <input type="checkbox" data-id="${esc(g.id)}"${on ? " checked" : ""}>
+        <span class="gv-eye">${on && !byParent ? EYE_SVG.on : EYE_SVG.off}</span>
+        <span class="gv-dot" style="background:${c ? c[1] : "#c9ced6"}"></span>
+        <span class="gv-name">${esc(g.name)}</span><span class="gv-n">${g.n}</span>
+      </label>`;
+    }).join("")}</div>
+    <div class="gv-foot">Alt+click: show only that folder</div>`;
+  pop.querySelector(".gv-list").scrollTop = keep;
+}
+
+document.addEventListener("pointerdown", (e) => {
+  if ($("#lib-groups-pop") && !e.target.closest("#lib-groups-pop, #lib-groups")) closeGroupsMenu();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#lib-groups-pop")) { e.stopPropagation(); closeGroupsMenu(); } }, true);
