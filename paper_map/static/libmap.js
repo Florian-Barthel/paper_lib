@@ -45,7 +45,13 @@ function setupMap() {
     MAP.dragging = true;
     // Map: a folder's top bar moves the folder, its bottom-right corner resizes it (a folder under others
     // is moved by the tag with its name); dragging anywhere else, its title too, pans the map
-    const grip = LIB.view === "map" && e.target.closest(".fmap-rs, .fmap-under-tag, .fmap-bar");
+    let grip = LIB.view === "map" && box.classList.contains("fmap-edit") && e.target.closest(".fmap-rs, .fmap-under-tag, .fmap-bar");
+    // where the resize corners of a folder and of its sub-folder overlap, the innermost one is taken
+    if (grip?.classList.contains("fmap-rs")) {
+      const depth = (el) => { let n = 0; for (let f = el.closest(".fmap-folder"); f; f = f.parentElement?.closest(".fmap-folder")) n++; return n; };
+      const corners = document.elementsFromPoint(e.clientX, e.clientY).filter((el) => el.classList.contains("fmap-rs"));
+      grip = corners.reduce((best, el) => (depth(el) > depth(best) ? el : best), grip);
+    }
     const folder = grip && (grip.closest(".fmap-folder") || box.querySelector(`.fmap-folder[data-folder="${CSS.escape(grip.dataset.folder)}"]`));
     if (folder) {
       drag = { folder, mode: grip.dataset.rs || "move", x: e.clientX, y: e.clientY, moved: false };

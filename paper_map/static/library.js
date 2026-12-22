@@ -12,6 +12,10 @@ const LIB = {
   venues: false,
   // Map: each folder's papers as a grid of image cells instead of cards
   tiles: (() => { try { return localStorage.getItem("paper-map-lib-tiles") === "on"; } catch { return false; } })(),
+  // Map: edit mode, in which the folders can be moved, resized and deleted (off whenever the page is loaded)
+  edit: false,
+  // Ctrl is held: edit mode as long as it is
+  ctrl: false,
   // stacks shown opened (all their papers) instead of as one card
   openStacks: new Set(),
 };
@@ -50,6 +54,20 @@ function paintTiles() {
   b.title = LIB.tiles ? "Show the papers as cards again" : "Show each folder's papers as a grid of cells, the teaser images as large as they fit";
 }
 
+const EDIT_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16z M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+
+// the Edit button: only on the Map. Only in edit mode the folders can be moved, resized or deleted
+function paintEdit() {
+  const b = $("#lib-edit");
+  if (!b) return;
+  b.hidden = LIB.view !== "map";
+  b.classList.toggle("on", LIB.edit);
+  b.innerHTML = `${EDIT_SVG}<span>Edit</span>`;
+  b.setAttribute("aria-pressed", String(LIB.edit));
+  b.title = LIB.edit ? "Leave edit mode: the folders are fixed again" : "Edit mode: move, resize and delete the folders";
+  $("#lib-body").classList.toggle("fmap-edit", (LIB.edit || LIB.ctrl) && LIB.view === "map");
+}
+
 const TAG_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 12.6V4.5A1.5 1.5 0 0 1 4.5 3h8.1a1.5 1.5 0 0 1 1.06.44l6.9 6.9a1.5 1.5 0 0 1 0 2.12l-8.1 8.1a1.5 1.5 0 0 1-2.12 0l-6.9-6.9A1.5 1.5 0 0 1 3 12.6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></svg>`;
 
 // the conference tags: the button's look, and the cards (a class on the library, so no redraw is needed)
@@ -85,6 +103,7 @@ function applyLibView() {
   if (typeof paintReadingFilter === "function") paintReadingFilter();
   paintFoldAll();
   paintTiles();
+  paintEdit();
   paintGroupsButton();
 }
 
@@ -793,6 +812,17 @@ function setupLibrary() {
     try { localStorage.setItem("paper-map-lib-tiles", LIB.tiles ? "on" : "off"); } catch { /* private */ }
     paintTiles();
     if (LIB.view === "map" && LIB.data) renderFolderMap();       // same places, cells instead of cards
+  });
+  paintEdit();
+  // holding Ctrl is edit mode for as long as it is held
+  const holdCtrl = (on) => { if (LIB.ctrl !== on) { LIB.ctrl = on; paintEdit(); } };
+  document.addEventListener("keydown", (e) => holdCtrl(e.ctrlKey));
+  document.addEventListener("keyup", (e) => holdCtrl(e.ctrlKey));
+  window.addEventListener("blur", () => holdCtrl(false));
+  $("#lib-edit").addEventListener("click", () => {
+    LIB.edit = !LIB.edit;
+    paintEdit();
+    if (LIB.view === "map" && LIB.data) renderFolderMap();       // the hint at the bottom changes
   });
   const seg = (id, key, store) => $(id).addEventListener("click", (e) => {
     const b = e.target.closest("button");

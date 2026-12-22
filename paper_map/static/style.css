@@ -1106,3 +1106,15 @@ body.page-library #lib-bar { display: flex; }
 .p-stack-out { flex-shrink: 0; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 7px; font-size: 11.5px; color: var(--ink-2); cursor: pointer; }
 .p-stack-out:hover { border-color: var(--accent); color: var(--accent); }
 .p-in-stack { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
+
+/* card titles: a little larger and darker */
+.lib-title, .map-card .lib-title { color: #0b101b; }
+#lib-body.grid .lib-title { font-size: 14.5px; }
+#lib-body.grid.size-s .lib-title { font-size: 13px; }
+#lib-body.grid .lib-info { height: 64px; }
+#lib-body.grid.size-s .lib-info { height: 20px; }
+
+/* Map: the folders' top bars (move, new sub-folder, delete) and resize corners only in edit mode */
+/* (not while a folder is being moved or resized, even when Ctrl is let go meanwhile) */
+#lib-body:not(.fmap-edit):not(:has(.arranging)) :is(.fmap-bar, .fmap-rs, .fmap-under-tag) { display: none; }
+#lib-edit.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }

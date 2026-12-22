@@ -355,7 +355,7 @@ function renderFolderMap() {
     const hidden = placed.length - shown.length;
     box.innerHTML = `<div class="map-stage fmap">
       <div class="map-world">${html}</div>
-      <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hidden ? ` (${hidden} hidden)` : ""} · drag to pan, wheel to zoom · drag a folder by its top bar to move it, by its bottom-right corner to resize it · ⌘Z undoes · drag the selected paper onto a folder to move it there, or hold it over another paper to stack them</div>
+      <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hidden ? ` (${hidden} hidden)` : ""} · drag to pan, wheel to zoom${LIB.edit ? " · drag a folder by its top bar to move it, by its bottom-right corner to resize it · ⌘Z undoes" : " · Edit (or hold Ctrl): move, resize or delete folders"} · drag the selected paper onto a folder to move it there, or hold it over another paper to stack them</div>
       <div class="map-zoom"><button data-z="in" title="Zoom in">+</button><button data-z="fit" title="Show all">⤢</button><button data-z="out" title="Zoom out">−</button><button data-z="pack" title="Arrange all folders anew, packed as tightly as possible">↻</button></div>
     </div>`;
   }
