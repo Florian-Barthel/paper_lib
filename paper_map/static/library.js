@@ -5,7 +5,7 @@
 const LIB = {
   data: null, page: null,
   // how the papers are shown: a grid or the Map (kept in the browser); the cards have one size
-  view: (() => { try { return localStorage.getItem("paper-map-lib-view") === "grid" ? "grid" : "map"; } catch { return "map"; } })(),
+  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return v === "list" ? v : "map"; } catch { return "map"; } })(),
   size: "s",
   // the conference tags on the cards (CVPR'24): shown or not. Kept in the library (so another computer
   // has it too), off until switched on; taken from the library when it is first read
@@ -68,6 +68,17 @@ function paintEdit() {
   $("#lib-body").classList.toggle("fmap-edit", (LIB.edit || LIB.ctrl) && LIB.view === "map");
 }
 
+const COMPACT_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 4v6h6M20 4v6h-6M4 20v-6h6M20 20v-6h-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+// the Organize button: only on the Map
+function paintCompact() {
+  const b = $("#lib-compact");
+  if (!b) return;
+  b.hidden = LIB.view !== "map";
+  b.innerHTML = `${COMPACT_SVG}<span>Organize</span>`;
+  b.title = "Trim every folder to what is in it (height first, then width) and close the gaps between folders. The rest of the map stays as it is. ⌘Z undoes it.";
+}
+
 const TAG_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 12.6V4.5A1.5 1.5 0 0 1 4.5 3h8.1a1.5 1.5 0 0 1 1.06.44l6.9 6.9a1.5 1.5 0 0 1 0 2.12l-8.1 8.1a1.5 1.5 0 0 1-2.12 0l-6.9-6.9A1.5 1.5 0 0 1 3 12.6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></svg>`;
 
 // the conference tags: the button's look, and the cards (a class on the library, so no redraw is needed)
@@ -93,17 +104,18 @@ function isCanvasView() { return LIB.view === "map"; }
 
 function applyLibView() {
   const box = $("#lib-body");
-  box.classList.toggle("grid", LIB.view === "grid");
   box.classList.toggle("map", isCanvasView());
+  box.classList.toggle("filelist", LIB.view === "list");
+  // the list view has no conference switch (the column always shows it) and no hidden groups
+  $("#lib-venues").hidden = LIB.view === "list";
+  $("#lib-groups").hidden = LIB.view === "list";
   box.closest(".lib-wrap")?.classList.add("wide");          // both views use the whole window
-  if (LIB.view !== "grid") box.querySelectorAll(".lib-list").forEach((l) => { l.style.gridTemplateColumns = ""; });
-  requestAnimationFrame(balanceRegions);
   ["l", "s"].forEach((z) => box.classList.toggle("size-" + z, LIB.size === z));
   $("#lib-view").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === LIB.view));
   if (typeof paintReadingFilter === "function") paintReadingFilter();
-  paintFoldAll();
   paintTiles();
   paintEdit();
+  paintCompact();
   paintGroupsButton();
 }
 
@@ -145,25 +157,6 @@ function venueTag(p) {
   if (p.venue) return `<span class="venue" style="background:${venueColor(p.venue)}" title="${esc(p.venue + (p.year ? " " + p.year : ""))}">${esc(p.venue + yy)}</span>`;
   return p.year ? `<span class="venue none">${esc(String(p.year))}</span>` : "";
 }
-
-// grid view: inside each folder region, spread the cards over evenly filled rows (9 cards in a region
-// with room for 8: 5 + 4, not 8 + 1); every card has the same fixed size
-function balanceRegions() {
-  if (typeof $ !== "function") return;          // the observer fires before app.js is loaded
-  const box = $("#lib-body");
-  if (!box || !box.classList.contains("grid")) return;
-  const card = parseFloat(getComputedStyle(box).getPropertyValue("--lib-card")) || 210, gap = 12;
-  box.querySelectorAll(".lib-folder").forEach((sec) => {
-    const list = sec.querySelector(":scope > .lib-list");          // its own papers, not those of its sub-folders
-    if (!list) return;
-    const n = list.querySelectorAll(".lib-paper").length;
-    if (!n) { list.style.gridTemplateColumns = ""; return; }
-    const fit = Math.max(1, Math.floor((list.clientWidth + gap) / (card + gap)));
-    const cols = Math.min(fit, Math.ceil(n / Math.ceil(n / fit)));
-    list.style.gridTemplateColumns = `repeat(${cols}, ${card}px)`;
-  });
-}
-new ResizeObserver(() => balanceRegions()).observe(document.documentElement);
 
 // each folder gets its own colour: picked from the palette by its name (so it stays the same), the
 // next free one if another folder already has it; Unsorted stays grey
@@ -209,66 +202,13 @@ function groupColors(ids) {
   return out;
 }
 
-// folders folded shut (kept in the browser, by folder id; "" is Unsorted)
-LIB.collapsed = (() => { try { return new Set(JSON.parse(localStorage.getItem("paper-map-lib-collapsed") || "[]")); } catch { return new Set(); } })();
-function saveCollapsed() {
-  try { localStorage.setItem("paper-map-lib-collapsed", JSON.stringify([...LIB.collapsed])); } catch { /* private */ }
-}
-const FOLD_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 10l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-
-// fold a folder shut or open (Alt+click: all folders at once)
-function toggleFolder(sec, all) {
-  const close = !sec.classList.contains("collapsed");
-  const secs = all ? [...document.querySelectorAll("#lib-body .lib-folder")] : [sec];
-  for (const x of secs) {
-    x.classList.toggle("collapsed", close);
-    x.querySelector(":scope > .lib-folder-head .lib-fold")?.setAttribute("aria-expanded", String(!close));
-    if (close) LIB.collapsed.add(x.dataset.folder); else LIB.collapsed.delete(x.dataset.folder);
-    renderCountsFor(x);
-  }
-  saveCollapsed();
-  balanceRegions();
-  paintFoldAll();
-}
-
-// the top bar's "Collapse all" / "Expand all": folds every folder shut if any is open, else opens them all
-const FOLD_ALL_SVG = {
-  close: `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5l5 5 5-5M7 19l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  open: `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 9l5-5 5 5M7 15l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-};
-function paintFoldAll() {
-  const b = $("#lib-fold-all");
-  if (!b) return;
-  const secs = document.querySelectorAll("#lib-body .lib-folder");
-  b.hidden = isCanvasView() || !secs.length;
-  const anyOpen = [...secs].some((x) => !x.classList.contains("collapsed"));
-  b.dataset.close = anyOpen ? "1" : "";
-  b.innerHTML = `${anyOpen ? FOLD_ALL_SVG.close : FOLD_ALL_SVG.open}<span>${anyOpen ? "Collapse all" : "Expand all"}</span>`;
-  b.title = anyOpen ? "Fold all folders shut (only their names are shown)" : "Open all folders";
-}
-function foldAll() {
-  const close = !!$("#lib-fold-all").dataset.close;
-  // every folder, also those the reading-list filter hides at the moment
-  if (close) [...(LIB.data?.folders || []).map((f) => f.id), ""].forEach((id) => LIB.collapsed.add(id));
-  else LIB.collapsed.clear();
-  document.querySelectorAll("#lib-body .lib-folder").forEach((x) => {
-    x.classList.toggle("collapsed", close);
-    x.querySelector(":scope > .lib-folder-head .lib-fold")?.setAttribute("aria-expanded", String(!close));
-    renderCountsFor(x);
-  });
-  saveCollapsed();
-  balanceRegions();
-  paintFoldAll();
-  if (!close) $("#library-page").scrollTop = 0;
-}
-
 async function renderLibrary() {
   const box = $("#lib-body");
   // never rebuild the list under the user's hands: a drag would lose its card (and be cancelled), a
   // rename or an open menu would close, a paper just moved on the Map would jump back while its file is
   // still being moved. Do it once they are done. (Asked before the library is read, and again once it
   // is: a drag may have begun while it was read.)
-  const busy = () => LIB.dragging || LIB.moving || MAP.dragging || box.querySelector(".lib-paper.menu") || document.activeElement?.matches?.("#lib-body input.lib-folder-name, #lib-body input.lib-stack-name, #lib-body input.fmap-rename");
+  const busy = () => LIB.dragging || LIB.moving || MAP.dragging || document.activeElement?.matches?.("#lib-body input.fmap-rename, #lib-body input.fl-rename, #lib-body #map-q") || LIB.fdrag;
   const later = () => {
     LIB.renderLater = true;
     clearTimeout(LIB.laterTimer);
@@ -303,127 +243,13 @@ async function renderLibrary() {
   } else if (!LIB.data.pending) LIB.pendingTries = 0;
   $("#lib-count").textContent = papers.length === 1 ? "1 paper" : `${papers.length} papers`;
   $("#lib-root").textContent = root;
-  if (LIB.view === "map" && papers.length) { renderFolderMap(); return; }
+  if (LIB.view === "list") { renderFileList(); return; }
   if (!papers.length && !folders.length) {
     box.innerHTML = `<p class="lib-empty">No papers yet. Add one with <b>Add paper</b> (a PDF, an arXiv ID or a link) or drop PDFs here; every paper you open is saved here automatically.</p>`;
     return;
   }
-  const known = new Set(folders.map((f) => f.id));
-  const label = (id) => id.split("/").join(" / ");          // "Diffusion / Video": a folder inside a folder
-  const groups = [...folders.map((f) => ({ id: f.id, name: f.name, parent: f.parent || "" })), { id: "", name: "Unsorted", parent: "" }];
-  // newest publication first; within a year by the arXiv number (year and month of the preprint)
-  const byDate = (a, b) => (b.year || 0) - (a.year || 0) || (b.arxiv || "").localeCompare(a.arxiv || "")
-    || (b.added || 0) - (a.added || 0);
-  const colors = groupColors(folders.map((f) => f.id));
-  const tint = (id) => { const c = colors[id]; return c ? `--g-bg:${c[0]};--g-line:${c[1]};--g-ink:${c[2]};` : ""; };
-  const options = (cur) => groups.map((g) => `<option value="${esc(g.id)}"${g.id === cur ? " selected" : ""}>${esc(g.id ? label(g.id) : g.name)}</option>`).join("");
-  // the "Reading list" filter: only bookmarked papers, and only the folders that hold some
   paintReadingFilter();
-  const reading = LIB.readingOnly && !isCanvasView();
-  const visible = reading ? papers.filter((p) => p.reading) : papers;
-  const folderOf = (p) => (known.has(p.folder) ? p.folder : "");
-  // a folder holds its own papers and (below them) its sub-folders, each in a box of its own
-  const own = (id) => visible.filter((p) => folderOf(p) === id);
-  const total = (id) => (id ? visible.filter((p) => folderOf(p) === id || folderOf(p).startsWith(id + "/")).length : own("").length);
-  // cards: a closed stack takes the room of one
-  const cards = (id) => stackItems(own(id).sort(byDate)).reduce((s, it) => s + (it.stack && LIB.openStacks.has(it.stack) ? it.papers.length : 1), 0);
-  const totalCards = (id) => (id ? groups.filter((g) => g.id === id || g.id.startsWith(id + "/")).reduce((s, g) => s + cards(g.id), 0) : cards(""));
-  const subsOf = (id) => (id ? groups.filter((g) => g.parent === id && (!reading || total(g.id))) : []);
-  const shown = groups.filter((g) => !g.parent && (!reading || total(g.id)));
-  if (reading && !visible.length) {
-    box.innerHTML = `<p class="lib-empty">Your reading list is empty. Put a paper on it with the bookmark on its card (or in its preview, the reader's top bar, or a cited paper's panel), or click <b>Reading list</b> again to see all papers.</p>`;
-    return;
-  }
-  const paperRow = (p, inStack) => `
-        <div class="lib-paper" draggable="true" data-key="${esc(p.key)}" title="Open${inStack ? " (drag it out of the stack onto its folder to take it out)" : ""}">
-          <button class="lib-more" title="Options" aria-label="Options">⋯</button>
-          <button class="lib-bm${p.reading ? " on" : ""}" title="${p.reading ? "On your reading list (click to take it off)" : "Put on your reading list"}" aria-label="Reading list">${BOOKMARK_SVG}</button>
-          <div class="lib-teaser">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : `<span>No preview</span>`}</div>
-          <div class="lib-info">
-            <div class="lib-title" title="${esc(p.title)}">${venueTag(p)}<span class="lib-t">${esc(shortTitle(p.title))}</span></div>
-            ${p.authors.length ? `<div class="lib-authors" title="${esc(p.authors.join(", "))}">${esc(authorLine(p.authors))}</div>` : ""}
-            ${p.supp || p.notes || p.review ? `<div class="lib-meta">${p.supp ? `<span class="lib-supp" title="Supplementary material: ${esc(p.supp.name || "PDF")} (${p.supp.pages} page${p.supp.pages === 1 ? "" : "s"}), shown after the paper's last page">+ supp</span>` : ""}${[
-              p.notes ? `${p.notes} note${p.notes === 1 ? "" : "s"}` : "",
-              p.review ? `review: ${p.review} answer${p.review === 1 ? "" : "s"}` : "",
-            ].filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join(`<span class="dot">·</span>`)}</div>` : ""}
-          </div>
-          <div class="lib-actions">
-            <button class="lib-supp-add" title="Attach a supplementary material PDF (or drop one on this paper)">${p.supp ? "Replace supplementary" : "Add supplementary material"}</button>
-            ${p.supp ? `<button class="lib-supp-del" title="Remove the supplementary material (moved to the library's .trash folder)">Remove supplementary</button>` : ""}
-            <select class="lib-move" title="Move to folder${inStack ? " (it leaves the stack)" : ""}">${options(known.has(p.folder) ? p.folder : "")}</select>
-            ${inStack ? `<button class="lib-unstack-one" title="Show this paper on its own again">Take out of the stack</button>` : ""}
-            <button class="lib-del" title="Remove from the library (moved to the library's .trash folder)">Remove</button>
-          </div>
-        </div>`;
-  // papers stacked together (DINO, DINOv2, ...): one card, the newest paper's teaser on top; opened, the
-  // stack shows all its papers in a frame with its name (which can be changed)
-  const stackCard = (sid, ps) => {
-    const top = ps[0], name = stackName(sid, ps);
-    return `
-        <div class="lib-paper lib-stack" draggable="true" data-key="${esc(top.key)}" data-stack="${esc(sid)}" data-n="${ps.length}" title="${esc(name)}: a stack of ${ps.length} papers (click to open it; drop a paper on it to add it)">
-          <button class="lib-more" title="Options" aria-label="Options">⋯</button>
-          <div class="lib-teaser">${top.teaser ? `<img src="/api/library/${esc(top.key)}/teaser?v=${esc(String(top.added || ""))}" alt="" loading="lazy" draggable="false">` : `<span>No preview</span>`}<span class="lib-stack-n" title="${ps.length} papers">${STACK_SVG}${ps.length}</span></div>
-          <div class="lib-info">
-            <div class="lib-title" title="${esc(name)}">${LIB.data?.stacks?.[sid] ? "" : venueTag(top)}<span class="lib-t">${esc(shortTitle(name))}</span></div>
-            <div class="lib-authors" title="${esc(ps.map((p) => p.title).join("\n"))}">${esc(ps.slice(1).map((p) => shortTitle(p.title)).join(", "))}</div>
-          </div>
-          <div class="lib-actions">
-            <button class="lib-stack-show">Show its ${ps.length} papers</button>
-            <button class="lib-stack-rename">Rename the stack</button>
-            <select class="lib-move" title="Move the whole stack to a folder">${options(known.has(top.folder) ? top.folder : "")}</select>
-            <button class="lib-unstack" title="Show its papers on their own again (nothing is deleted)">Unstack</button>
-          </div>
-        </div>`;
-  };
-  const stackOpen = (sid, ps) => `
-        <div class="lib-stack-group" data-stack="${esc(sid)}">
-          <div class="lib-stack-head">
-            ${STACK_SVG}
-            <input class="lib-stack-name" data-stack="${esc(sid)}" value="${esc(LIB.data?.stacks?.[sid] || "")}" placeholder="${esc(ps[0].title)}" title="Rename the stack (empty: the newest paper's title)" maxlength="200">
-            <span class="lib-stack-count">${ps.length} papers</span>
-            <button class="lib-unstack" title="Show its papers on their own again (nothing is deleted)">Unstack</button>
-            <button class="lib-stack-close" title="Close the stack (one card again)">Close</button>
-          </div>
-          <div class="lib-stack-cards">${ps.map((p) => paperRow(p, true)).join("")}</div>
-        </div>`;
-  const itemHtml = (it) => (!it.stack ? paperRow(it.paper) : LIB.openStacks.has(it.stack) ? stackOpen(it.stack, it.papers) : stackCard(it.stack, it.papers));
-  const folderHtml = (g, sub) => {
-    const list = own(g.id).sort(byDate);
-    const subs = subsOf(g.id);
-    // grid view: each folder is a region of the window, about as many cards wide as fits its papers
-    // (with those of its sub-folders) in a wide rectangle (1 -> 1, 4 -> 3, 9 -> 5, 20 -> 7 columns)
-    const n = totalCards(g.id);
-    const cols = Math.max(1, Math.min(n, Math.ceil(Math.sqrt(n * 2))));
-    const shut = LIB.collapsed.has(g.id);
-    return `<section class="lib-folder${sub ? " lib-sub" : ""}${shut ? " collapsed" : ""}" data-folder="${esc(g.id)}" data-name="${esc(g.name)}" style="--cols:${cols};${sub ? "" : tint(g.id)}">
-      <div class="lib-folder-head">
-        <button class="lib-fold" aria-expanded="${!shut}" title="Fold this folder shut or open (Alt+click: all folders)">${FOLD_SVG}</button>
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor" opacity=".8"/></svg>
-        ${g.id ? `<input class="lib-folder-name" value="${esc(g.name)}" data-id="${esc(g.id)}" title="Rename this folder (renames it on disk too)" maxlength="80">` : `<span class="lib-folder-name">${esc(g.name)}</span>`}
-        <span class="lib-folder-count" title="${shut && subs.length ? "Papers in this folder and its sub-folders" : "Papers in this folder"}">${shut && subs.length ? n : list.length}</span>
-        ${g.id && !reading ? `<button class="lib-folder-add" data-id="${esc(g.id)}" title="New folder inside this one">＋</button>` : ""}
-        ${g.id ? `<button class="lib-folder-del" data-id="${esc(g.id)}" title="Delete this folder (its papers and sub-folders move up one level)">×</button>` : ""}
-      </div>
-      ${list.length ? `<div class="lib-list">${stackItems(list).map(itemHtml).join("")}</div>` : subs.length ? "" : `<div class="lib-list"><div class="lib-drop-hint">Drag papers here</div></div>`}
-      ${subs.length ? `<div class="lib-subs">${subs.map((x) => folderHtml(x, true)).join("")}</div>` : ""}
-    </section>`;
-  };
-  box.innerHTML = shown.map((g) => folderHtml(g, false)).join("") + (reading ? "" : `<div class="lib-new-drop" title="Drop a paper here to put it in a new folder, or click to make an empty one"><b>＋ New folder</b><span>Drop a paper here</span></div>`);
-  paintHiddenSections();
-  balanceRegions();
-  markPreviewed();
-  paintFoldAll();
-}
-
-// a folder's count, after folding it: with its sub-folders' papers when shut (they are hidden then)
-function renderCountsFor(sec) {
-  const c = sec.querySelector(":scope > .lib-folder-head .lib-folder-count");
-  if (!c) return;
-  const count = (els) => [...els].reduce((s, x) => s + (+x.dataset.n || 1), 0);      // a closed stack: its papers
-  const own = count(sec.querySelectorAll(":scope > .lib-list .lib-paper"));
-  const all = count(sec.querySelectorAll(".lib-paper"));
-  const hasSubs = !!sec.querySelector(":scope > .lib-subs");
-  c.textContent = sec.classList.contains("collapsed") && hasSubs ? all : own;
+  renderFolderMap();
 }
 
 // PDFs dropped on the library page are added to it without opening them (the server reads their
@@ -433,10 +259,12 @@ async function addToLibrary(files) {
   if (!pdfs.length) { toast("Please drop a PDF file.", 2500); return; }
   let added = 0, lastKnown = null;
   const failed = [], known = [];
+  const folder = addFolder();                       // the list view: into the folder that is open
   for (const [i, f] of pdfs.entries()) {
     toast(pdfs.length > 1 ? `Adding ${i + 1} of ${pdfs.length}: ${f.name}…` : `Adding ${f.name}…`);
     const fd = new FormData();
     fd.append("file", f);
+    fd.append("folder", folder);
     try {
       const r = await fetch("/api/jobs", { method: "POST", body: fd });
       const d = await r.json().catch(() => ({}));
@@ -450,7 +278,7 @@ async function addToLibrary(files) {
   // one PDF that was in the library already: shown where it is
   if (pdfs.length === 1 && known.length) { showKnownPaper(lastKnown); return true; }
   toast(failed.length ? `Could not add ${failed.join("; ")}`
-    : (added === 1 ? "Added to the library." : added ? `${added} papers added to the library.` : "")
+    : (added === 1 ? `Added to ${addedTo(folder)}.` : added ? `${added} papers added to ${addedTo(folder)}.` : "")
       + (known.length ? ` ${known.length === 1 ? "One was" : known.length + " were"} in it already.` : ""),
   failed.length || known.length ? 5000 : 2500);
   if (failed.length && !$("#empty").hidden) showEmptyError(`Could not add ${failed.join("; ")}`);
@@ -459,11 +287,13 @@ async function addToLibrary(files) {
 }
 
 // a paper added again (it was in the library already): the library shows it, with its preview open, and
-// says where it is; on the maps it is brought into view, in the list or grid scrolled to
+// says where it is; on the map it is brought into view, in the list scrolled to
 async function showKnownPaper(key) {
   toast("That paper is in your library already.", 4000);
   if (LIB.page !== "library") goPage("library");
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const there = LIB.data?.papers.find((x) => x.key === key);
+  if (LIB.view === "list" && there) flGo(there.folder || "");          // the list: in its folder
   let el = null;
   for (let i = 0; i < 240 && !(el = $(`#lib-body [data-key="${CSS.escape(key)}"]`)); i++) await sleep(250);
   const p = LIB.data?.papers.find((x) => x.key === key);
@@ -483,8 +313,6 @@ async function showKnownPaper(key) {
     v.x = w / 2 - v.k * wx; v.y = s.height / 2 - v.k * wy;
     mapApplyView();
   } else {
-    for (let sec; (sec = el.closest(".lib-folder.collapsed"));) toggleFolder(sec);    // in folded folders: unfold them
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));      // once unfolded
     el.scrollIntoView({ block: "center" });
   }
 }
@@ -513,7 +341,7 @@ async function attachSupp(key, files) {
     toast(`Could not attach it: ${e.message}`, 5000);
   }
   if (state.paper?.key === key) refreshOpenPaper();
-  if (LIB.page === "library") renderLibrary();
+  if (LIB.page === "library") renderLibrary().then(() => { if (LIB.previewKey === key && !LIB.previewStack) previewLibraryPaper(key); });
 }
 
 async function removeSupp(key) {
@@ -521,7 +349,7 @@ async function removeSupp(key) {
   if (!confirm(`Remove the supplementary material of “${p ? p.title : "this paper"}”?\n\nIt is moved to the library's .trash folder.`)) return;
   await fetch(`/api/library/${key}/supp`, { method: "DELETE" });
   if (state.paper?.key === key) refreshOpenPaper();
-  renderLibrary();
+  renderLibrary().then(() => { if (LIB.previewKey === key && !LIB.previewStack) previewLibraryPaper(key); });
 }
 
 // the open paper got (or lost) its supplement: fetch its new pages
@@ -531,7 +359,7 @@ function refreshOpenPaper() {
 }
 
 function clearSuppDrop() {
-  document.querySelectorAll(".lib-paper.supp-drop").forEach((x) => x.classList.remove("supp-drop"));
+  document.querySelectorAll(".supp-drop").forEach((x) => x.classList.remove("supp-drop"));
 }
 
 // the folder of a saved paper, as a dropdown (in the side panel): "Diffusion / Video" is the sub-folder Video of Diffusion
@@ -627,15 +455,6 @@ async function unstack(sid) {
   LIB.openStacks.delete(sid);
   renderLibrary();
 }
-function openStack(sid, rename) {
-  LIB.openStacks.add(sid);
-  renderLibrary().then(() => {
-    const inp = $(`#lib-body .lib-stack-name[data-stack="${CSS.escape(sid)}"]`);
-    inp?.closest(".lib-stack-group")?.scrollIntoView({ block: "nearest" });
-    if (rename && inp) { inp.focus(); inp.select(); }
-  });
-}
-
 // go to a page, or (null) back to the open paper
 function goPage(name) {
   const hash = name || (state.jobId ? "job=" + state.jobId : "");
@@ -733,6 +552,11 @@ async function previewLibraryPaper(key) {
     <div class="p-folder-row"><span class="p-note">Folder</span>${folderPicker(LIB.data.folders.map((f) => f.id), known)}</div>
     ${p.stack && stackKeys(p.stack, p.folder).length > 1 ? `<div class="p-note p-in-stack">${STACK_SVG} In the stack “${esc(stackName(p.stack, stackKeys(p.stack, p.folder).map((k) => LIB.data.papers.find((x) => x.key === k)).sort(libByDate)))}” · <a href="#" id="lib-show-stack">Show the stack</a></div>` : ""}
     ${p.path ? `<div class="p-note"><span class="lib-preview-path" id="lib-path">${esc(p.path)}</span></div>` : ""}
+    <div class="p-links p-manage">
+      <button class="p-reading" id="lib-supp" title="Attach a supplementary material PDF (or drop one on this paper)">${p.supp ? "Replace supplementary" : "Add supplementary material"}</button>
+      ${p.supp ? `<button class="p-reading" id="lib-supp-del" title="Remove the supplementary material (moved to the library's .trash folder)">Remove supplementary</button>` : ""}
+      <button class="p-reading p-danger" id="lib-del" title="Remove from the library (moved to the library's .trash folder)">Remove from library</button>
+    </div>
     <div class="p-h">Notes on this paper</div>
     <div id="lib-general"></div>`;
   mountGeneralNotes($("#lib-general"), { url: async () => `/api/library/${key}/general` }, (n) => { p.general = n; });
@@ -742,6 +566,14 @@ async function previewLibraryPaper(key) {
     if (LIB.page === "library") renderLibrary();
   });
   $("#lib-open").onclick = () => openLibraryPaper(key);
+  $("#lib-supp").onclick = () => { LIB.suppKey = key; $("#lib-supp-file").click(); };
+  if ($("#lib-supp-del")) $("#lib-supp-del").onclick = () => removeSupp(key);
+  $("#lib-del").onclick = async () => {
+    if (!confirm(`Remove “${p.title}” from the library?\n\nIts PDF, notes and review are moved to the .trash folder inside the library folder.`)) return;
+    await fetch(`/api/library/${key}`, { method: "DELETE" });
+    closePanel();
+    renderLibrary();
+  };
   const showStack = $("#lib-show-stack");
   if (showStack) showStack.onclick = (e) => { e.preventDefault(); previewStack(p.stack); };
   paintReading($("#lib-preview-reading"), !!p.reading);
@@ -750,7 +582,7 @@ async function previewLibraryPaper(key) {
     try {
       const on = await setReading(key, !b.classList.contains("on"));
       paintReading(b, on);
-      const card = document.querySelector(`#lib-body .lib-paper[data-key="${CSS.escape(key)}"] .lib-bm`);
+      const card = document.querySelector(`#lib-body .fl-paper[data-key="${CSS.escape(key)}"] .fl-bm`);
       if (card) card.classList.toggle("on", on);
       paintReadingFilter();
       if (!on && LIB.readingOnly) renderLibrary();
@@ -813,6 +645,8 @@ function setupLibrary() {
     paintTiles();
     if (LIB.view === "map" && LIB.data) renderFolderMap();       // same places, cells instead of cards
   });
+  paintCompact();
+  $("#lib-compact").addEventListener("click", fmapCompactNow);
   paintEdit();
   // holding Ctrl is edit mode for as long as it is held
   const holdCtrl = (on) => { if (LIB.ctrl !== on) { LIB.ctrl = on; paintEdit(); } };
@@ -831,11 +665,11 @@ function setupLibrary() {
     LIB[key] = b.dataset.v;
     try { localStorage.setItem(store, b.dataset.v); } catch { /* private */ }
     applyLibView();
-    // the Map is drawn differently from the grid
     if (key === "view" && was !== b.dataset.v) renderLibrary();
   });
   seg("#lib-view", "view", "paper-map-lib-view");
   setupMap();
+  setupFileList();
   $("#btn-library").onclick = () => goPage("library");
   $("#btn-to-paper").onclick = () => goPage(null);
   $("#btn-settings").onclick = () => goPage(LIB.page === "settings" && state.jobId ? null : "settings");
@@ -848,318 +682,19 @@ function setupLibrary() {
     if (e.key === "Escape" && LIB.page && state.paper && $("#empty").hidden && !e.target.matches("input, textarea, select")) goPage(null);
   });
 
-  $("#lib-new-folder").onclick = async () => {
-    if (LIB.view === "map") { fmapNewFolder(); return; }       // the Map: in the middle of the view
-    let id;
-    try { ({ id } = await folderCall("/api/library-folders", "POST", { name: "New folder" })); } catch (e) { toast(e.message, 4000); return; }
-    await renderLibrary();
-    const inp = $(`#lib-body .lib-folder-name[data-id="${id}"]`);
-    if (inp) { inp.focus(); inp.select(); }
-  };
+  $("#lib-new-folder").onclick = () => { if (LIB.view === "map") fmapNewFolder(); else flNewFolder(); };   // the Map: in the middle of the view; the list: in the folder that is open
 
   const body = $("#lib-body");
-  // files dragged over a paper: it lights up as the target for supplementary material
-  body.addEventListener("dragover", (e) => {
-    if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
-    const row = (e.target.nodeType === 1 ? e.target : e.target.parentElement)?.closest(".lib-paper:not(.lib-stack)");
-    body.querySelectorAll(".lib-paper.supp-drop").forEach((x) => x !== row && x.classList.remove("supp-drop"));
-    if (row) { row.classList.add("supp-drop"); e.dataTransfer.dropEffect = "copy"; }
-  });
+  // supplementary material: chosen with the button in a paper's preview
   const suppInput = $("#lib-supp-file");
-  let suppKey = null;
-  suppInput.onchange = () => { if (suppKey && suppInput.files.length) attachSupp(suppKey, [...suppInput.files]); suppInput.value = ""; };
-  // small cards: the options open from the ⋯ button (not on hover), and close with a click elsewhere
-  const closeMenus = (except) => body.querySelectorAll(".lib-paper.menu").forEach((x) => x !== except && x.classList.remove("menu"));
-  document.addEventListener("click", (e) => { if (!e.target.closest(".lib-paper.menu")) closeMenus(); });
-  body.addEventListener("click", async (e) => {
-    const fold = e.target.closest(".lib-fold");
-    const head = e.target.closest(".lib-folder-head");
-    if (fold || (head && !e.target.closest("input, button, select"))) {
-      e.stopPropagation();
-      toggleFolder((fold || head).closest(".lib-folder"), e.altKey);
-      return;
-    }
-    const more = e.target.closest(".lib-more");
-    if (more) {
-      e.stopPropagation();
-      const row = more.closest(".lib-paper");
-      closeMenus(row);
-      row.classList.toggle("menu");
-      return;
-    }
-    const bm = e.target.closest(".lib-bm");
-    if (bm) {
-      e.stopPropagation();
-      const key = bm.closest(".lib-paper").dataset.key;
-      try {
-        const on = await setReading(key, !bm.classList.contains("on"));
-        bm.classList.toggle("on", on);
-        bm.title = on ? "On your reading list (click to take it off)" : "Put on your reading list";
-        paintReadingFilter();
-        if (LIB.previewKey === key && $("#lib-preview-reading")) paintReading($("#lib-preview-reading"), on);
-        if (!on && LIB.readingOnly) renderLibrary();       // it leaves the filtered list
-      } catch (err) { toast(err.message, 4000); }
-      return;
-    }
-    const sshow = e.target.closest(".lib-stack-show, .lib-stack-rename");
-    if (sshow) { e.stopPropagation(); closeMenus(); openStack(sshow.closest(".lib-paper").dataset.stack, sshow.matches(".lib-stack-rename")); return; }
-    const sclose = e.target.closest(".lib-stack-close");
-    if (sclose) { e.stopPropagation(); LIB.openStacks.delete(sclose.closest(".lib-stack-group").dataset.stack); renderLibrary(); return; }
-    const uns = e.target.closest(".lib-unstack");
-    if (uns) { e.stopPropagation(); closeMenus(); unstack((uns.closest(".lib-stack-group") || uns.closest(".lib-paper")).dataset.stack); return; }
-    const one = e.target.closest(".lib-unstack-one");
-    if (one) {
-      e.stopPropagation();
-      closeMenus();
-      try { await patchPapers([one.closest(".lib-paper").dataset.key], { stack: null }); } catch (err) { toast(err.message, 4000); }
-      renderLibrary();
-      return;
-    }
-    const add = e.target.closest(".lib-supp-add");
-    if (add) { e.stopPropagation(); suppKey = add.closest(".lib-paper").dataset.key; suppInput.click(); return; }
-    const sdel = e.target.closest(".lib-supp-del");
-    if (sdel) { e.stopPropagation(); removeSupp(sdel.closest(".lib-paper").dataset.key); return; }
-    const del = e.target.closest(".lib-del");
-    if (del) {
-      e.stopPropagation();
-      const key = del.closest(".lib-paper").dataset.key;
-      const p = LIB.data.papers.find((x) => x.key === key);
-      if (!confirm(`Remove “${p.title}” from the library?\n\nIts PDF, notes and review are moved to the .trash folder inside the library folder.`)) return;
-      await fetch(`/api/library/${key}`, { method: "DELETE" });
-      renderLibrary();
-      return;
-    }
-    const fadd = e.target.closest(".lib-folder-add");
-    if (fadd) {                                  // a folder inside this one
-      let id;
-      try { ({ id } = await folderCall("/api/library-folders", "POST", { name: "New folder", parent: fadd.dataset.id })); } catch (err) { toast(err.message, 4000); return; }
-      await renderLibrary();
-      const inp = $(`#lib-body .lib-folder-name[data-id="${CSS.escape(id)}"]`);
-      if (inp) { inp.scrollIntoView({ block: "nearest" }); inp.focus(); inp.select(); }
-      return;
-    }
-    const fdel = e.target.closest(".lib-folder-del");
-    if (fdel) { deleteFolderAsk(fdel.dataset.id); return; }
-    if (e.target.closest(".lib-actions, .lib-folder-head, .lib-stack-head, .lib-supp, .lib-more, .lib-bm")) return;
-    const row = e.target.closest(".lib-paper");
-    if (row?.dataset.stack) { openStack(row.dataset.stack); return; }          // a stack card opens the stack
-    if (row) previewLibraryPaper(row.dataset.key);
-  });
+  suppInput.onchange = () => { if (LIB.suppKey && suppInput.files.length) attachSupp(LIB.suppKey, [...suppInput.files]); suppInput.value = ""; };
+  // (on the map, the double click comes from the map, which holds the pointer: the card under it)
   body.addEventListener("dblclick", (e) => {
-    if (e.target.closest?.(".lib-actions, .lib-folder-head, .lib-stack-head, .lib-supp, .lib-more, .lib-bm, input, select")) return;
-    // (on the maps, the double click comes from the map, which holds the pointer: the card under it)
+    if (e.target.closest?.("input, select")) return;
     const at = e.target.closest?.(".map-stage") ? document.elementFromPoint(e.clientX, e.clientY) : e.target;
-    const row = at?.closest?.(".lib-paper, .map-card");
+    const row = at?.closest?.(".map-card");
     if (row) openLibraryPaper(row.dataset.key);
   });
-  body.addEventListener("change", (e) => {
-    const sel = e.target.closest(".lib-move");
-    if (!sel) return;
-    const row = sel.closest(".lib-paper");
-    const sid = row.dataset.stack;
-    if (sid || row.closest(".lib-stack-group")) closeMenus();
-    if (sid) {                                       // a stack card: the whole stack moves
-      const p = LIB.data.papers.find((x) => x.key === row.dataset.key);
-      patchPapers(stackKeys(sid, p?.folder), { folder: sel.value }).catch((err) => toast(err.message, 4000)).then(renderLibrary);
-    } else if (row.closest(".lib-stack-group")) {    // a paper of an open stack: it leaves the stack
-      patchPapers([row.dataset.key], { folder: sel.value, stack: null }).catch((err) => toast(err.message, 4000)).then(renderLibrary);
-    } else moveToFolder(row.dataset.key, sel.value);
-  });
-  // rename a folder: edit its name, saved when leaving the field (or Enter)
-  body.addEventListener("keydown", (e) => {
-    if (e.target.matches(".lib-folder-name") && (e.key === "Enter" || e.key === "Escape")) e.target.blur();
-    if (e.target.matches(".lib-stack-name") && (e.key === "Enter" || e.key === "Escape")) {
-      if (e.key === "Escape") e.target.value = LIB.data?.stacks?.[e.target.dataset.stack] || "";
-      e.target.blur();
-    }
-  });
-  body.addEventListener("focusout", async (e) => {
-    const inp = e.target.closest("input.lib-stack-name");
-    if (!inp) return;
-    const sid = inp.dataset.stack, name = inp.value.trim();
-    if (name === (LIB.data?.stacks?.[sid] || "")) return;
-    try { await folderCall(`/api/library-stacks/${sid}`, "PATCH", { name }); } catch (err) { toast(err.message, 4000); }
-    renderLibrary();
-  });
-  body.addEventListener("focusout", async (e) => {
-    const inp = e.target.closest("input.lib-folder-name");
-    if (!inp) return;
-    const name = inp.value.trim();
-    if (!name || name === inp.dataset.id.split("/").pop()) { inp.value = inp.dataset.id.split("/").pop(); return; }
-    try { await folderCall(folderUrl(inp.dataset.id), "PATCH", { name }); } catch (err) { toast(err.message, 4000); }
-    renderLibrary();                      // the folder (and its papers' paths) have a new name
-  });
-  // drag papers between folders
-  // ---- dragging papers: into another folder, or onto the "+ New folder" area
-  // Browsers differ here: dataTransfer.types may be a list without .includes, and the element under the
-  // pointer may be a bare text node. While a paper is dragged, the whole library page accepts it (no
-  // "no drop" cursor anywhere); where it lands decides what happens.
-  const PAPER = "application/x-lib-paper";
-  const isPaperDrag = (e) => LIB.dragKey != null || Array.from(e.dataTransfer?.types || []).includes(PAPER);
-  const under = (e) => {
-    let t = e.target;
-    if (!t || t.nodeType !== 1) t = t?.parentElement || null;
-    if (!t || !t.closest) t = document.elementFromPoint(e.clientX, e.clientY);
-    return t || document.body;
-  };
-  const targetOf = (e) => {
-    const t = under(e);
-    const sec = t.closest(".lib-folder");
-    // a paper or stack card (not the one carried): what is dropped on it is stacked with it
-    const card = t.closest(".lib-paper");
-    if (card && !card.classList.contains("dragging")) return { sec, card };
-    if (sec) return { sec };
-    if (t.closest(".lib-new-drop") || !t.closest("button, input, select")) return { newFolder: true };
-    return {};
-  };
-  const page = $("#library-page");
-  const zone = () => body.querySelector(".lib-new-drop");
-  const clearMarks = () => {
-    body.querySelectorAll(".lib-folder.drop").forEach((x) => x.classList.remove("drop"));
-    body.querySelectorAll(".lib-paper.stack-drop").forEach((x) => x.classList.remove("stack-drop"));
-    zone()?.classList.remove("on");
-  };
-
-  // grid, while a paper is dragged: the cards fold away (overview) unless Ctrl is held, which keeps
-  // everything as it is (so the folders can be reached by scrolling). Ctrl can be pressed or released
-  // during the drag: the drag events report it.
-  const overview = (on) => {
-    if (LIB.view !== "grid" || body.classList.contains("drag-overview") === on) return;
-    body.classList.toggle("drag-overview", on);
-    page.scrollTop = on ? 0 : LIB.dragScroll || 0;
-  };
-  body.addEventListener("dragstart", (e) => {
-    const row = under(e).closest(".lib-paper");
-    if (!row) return;
-    e.dataTransfer.setData(PAPER, row.dataset.key);
-    e.dataTransfer.setData("text/plain", row.dataset.key);      // some browsers start a drag only with text
-    e.dataTransfer.effectAllowed = "move";
-    LIB.dragKey = row.dataset.key;
-    LIB.dragStack = row.dataset.stack || null;       // a stack card: the whole stack is carried
-    LIB.dragHome = row.closest(".lib-folder");
-    LIB.leftHome = false;
-    LIB.dragging = true;
-    setTimeout(closePanel, 0);        // the preview is out of the way while a paper is carried
-    row.classList.add("dragging");
-    body.classList.add("dragging-paper");
-    // grid: the cards fold away so that every folder and sub-folder is in view as a drop target. Not in this event
-    // itself: hiding the dragged card while the drag starts would cancel it.
-    // Not before the paper leaves its own folder, though: there it can be dropped on another card to stack them.
-    if (LIB.view === "grid") LIB.dragScroll = page.scrollTop;
-  });
-  // scrolling while a paper is dragged: the mouse wheel (where the browser passes it on during a drag),
-  // and near the top or bottom edge of the window the page scrolls by itself, faster closer to the edge
-  const EDGE = 90;
-  let edgeSpeed = 0, edgeRaf = 0, edgeLast = 0;        // speed in pixels per second
-  const edgeStep = (now) => {
-    edgeRaf = 0;
-    if (!LIB.dragging || !edgeSpeed) { edgeLast = 0; return; }
-    const dt = edgeLast ? Math.min(0.05, (now - edgeLast) / 1000) : 1 / 60;
-    edgeLast = now;
-    page.scrollTop += edgeSpeed * dt;
-    edgeRaf = requestAnimationFrame(edgeStep);
-  };
-  const edgeScroll = (e) => {
-    const r = page.getBoundingClientRect();
-    const top = e.clientY - r.top, bottom = r.bottom - e.clientY;
-    const speed = (d) => 150 + 1050 * (1 - Math.max(0, d) / EDGE);      // 150 px/s at the zone's edge, 1200 at the window's
-    edgeSpeed = top < EDGE ? -speed(top) : bottom < EDGE ? speed(bottom) : 0;
-    if (edgeSpeed && !edgeRaf) edgeRaf = requestAnimationFrame(edgeStep);
-  };
-  page.addEventListener("wheel", (e) => {
-    if (!LIB.dragging) return;
-    e.preventDefault();
-    page.scrollTop += e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
-  }, { passive: false });
-
-  const endDrag = () => {
-    edgeSpeed = 0;
-    overview(false);                                        // back to the cards, where the user was
-    LIB.dragging = false;
-    LIB.dragKey = null;
-    LIB.dragStack = null;
-    LIB.dragHome = null;
-    body.querySelectorAll(".lib-paper.dragging").forEach((x) => x.classList.remove("dragging"));
-    body.classList.remove("dragging-paper");
-    clearMarks();
-    clearTimeout(LIB.springTimer);
-    LIB.springSec = null;
-    body.querySelectorAll(".lib-folder.drag-open").forEach((x) => x.classList.remove("drag-open"));
-    if (LIB.renderLater) setTimeout(renderLibrary, 0);       // an update that waited for the drag
-  };
-  body.addEventListener("dragend", endDrag);
-  // a mouse moving with no button pressed means no drag is running (in case a dragend never came)
-  document.addEventListener("pointermove", (e) => { if (LIB.dragging && !e.buttons) endDrag(); });
-
-  const over = (e) => {
-    if (!isPaperDrag(e)) return;
-    e.preventDefault();
-    edgeScroll(e);
-    e.dataTransfer.dropEffect = "move";
-    let t = targetOf(e);
-    // grid: the cards fold away (every folder in reach) once the paper leaves its own folder; Ctrl held: never
-    if (LIB.dragging && LIB.view === "grid") {
-      if (t.sec !== LIB.dragHome) LIB.leftHome = true;
-      const was = body.classList.contains("drag-overview");
-      overview(!e.ctrlKey && LIB.leftHome);
-      if (was !== body.classList.contains("drag-overview")) t = targetOf(e);
-    }
-    body.querySelectorAll(".lib-paper.stack-drop").forEach((x) => x !== t.card && x.classList.remove("stack-drop"));
-    t.card?.classList.add("stack-drop");
-    const sec = t.card ? null : t.sec;
-    body.querySelectorAll(".lib-folder.drop").forEach((x) => x !== sec && x.classList.remove("drop"));
-    sec?.classList.add("drop");
-    zone()?.classList.toggle("on", !!t.newFolder);
-    // a paper held for a moment over a folded folder with sub-folders opens it, so they can be reached
-    const shut = t.sec && t.sec.classList.contains("collapsed") && !t.sec.classList.contains("drag-open")
-      && t.sec.querySelector(":scope > .lib-subs") ? t.sec : null;
-    if (shut !== LIB.springSec) {
-      clearTimeout(LIB.springTimer);
-      LIB.springSec = shut;
-      if (shut) LIB.springTimer = setTimeout(() => { if (LIB.dragging && LIB.springSec === shut) shut.classList.add("drag-open"); }, 550);
-    }
-  };
-  page.addEventListener("dragenter", over);
-  page.addEventListener("dragover", over);
-  page.addEventListener("dragleave", (e) => { if (!e.relatedTarget || !page.contains(e.relatedTarget)) edgeSpeed = 0; });
-  page.addEventListener("drop", async (e) => {
-    if (!isPaperDrag(e)) return;
-    e.preventDefault();
-    const key = LIB.dragKey || e.dataTransfer.getData(PAPER);
-    const sid = LIB.dragStack;
-    const t = targetOf(e);
-    endDrag();
-    if (!key) return;
-    const p = LIB.data.papers.find((x) => x.key === key);
-    const from = p?.folder || "";
-    const keys = sid ? stackKeys(sid, from) : [key];          // what is carried: a paper, or a whole stack
-    if (t.card) {                                         // onto a card: stacked together
-      await stackOnto({ key, sid }, { key: t.card.dataset.key, stack: t.card.dataset.stack || t.card.closest(".lib-stack-group")?.dataset.stack });
-      return;
-    }
-    // a paper of an open stack, dropped on a folder (its own too): it leaves the stack
-    const leaving = !!(!sid && p?.stack && body.querySelector(`.lib-stack-group[data-stack="${CSS.escape(p.stack)}"] .lib-paper[data-key="${CSS.escape(key)}"]`));
-    const leave = leaving ? { stack: null } : {};
-    if (t.sec) {
-      const folder = t.sec.dataset.folder;
-      if (from === folder && !leaving) return;
-      try { await patchPapers(keys, { ...(from !== folder ? { folder } : {}), ...leave }); } catch (err) { toast(err.message, 4000); }
-      renderLibrary();
-      return;
-    }
-    if (!t.newFolder) return;
-    let id;
-    try {
-      ({ id } = await folderCall("/api/library-folders", "POST", { name: "New folder" }));
-      await patchPapers(keys, { folder: id, ...leave });
-    } catch (err) { toast(err.message, 4000); renderLibrary(); return; }
-    await renderLibrary();
-    const inp = $(`#lib-body .lib-folder-name[data-id="${CSS.escape(id)}"]`);
-    if (inp) { inp.scrollIntoView({ block: "nearest" }); inp.focus(); inp.select(); }
-    toast("New folder: type its name.", 2500);
-  });
-  body.addEventListener("click", (e) => { if (e.target.closest?.(".lib-new-drop")) $("#lib-new-folder").click(); });
-  $("#lib-fold-all").addEventListener("click", foldAll);
 
   setupSettings();
 }
@@ -1269,16 +804,10 @@ function paintGroupsButton() {
   b.title = hiddenN ? `${hiddenN} folder${hiddenN === 1 ? " is" : "s are"} hidden: choose which folders are shown` : "Choose which folders are shown";
 }
 
-// list and grid: the boxes of hidden folders are left out (no redraw needed)
-function paintHiddenSections() {
-  document.querySelectorAll("#lib-body .lib-folder").forEach((s) => { s.hidden = groupHidden(s.dataset.folder || ""); });
-}
-
 function applyHiddenGroups() {
   saveHidden();
   paintGroupsButton();
   if (LIB.view === "map" && LIB.data) { renderFolderMap(); mapFit(); }      // packed anew, all of it in view
-  else { paintHiddenSections(); requestAnimationFrame(balanceRegions); paintFoldAll(); }
   paintGroupsMenu();
 }
 

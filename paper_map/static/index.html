@@ -16,15 +16,15 @@
     <div id="lib-bar">
       <span id="lib-count"></span>
       <div class="lib-where">Saved in <code id="lib-root"></code> <button id="lib-change" class="linkbtn">Change…</button></div>
-      <div class="seg" id="lib-view" title="Show the papers as a grid or on a map">
-        <button data-v="grid">Grid</button>
+      <div class="seg" id="lib-view" title="Show the papers as a list, a grid or on a map">
+        <button data-v="list" title="The library like a file browser: one folder at a time, a row for each paper, with search and sorting">List</button>
         <button data-v="map" title="All papers on a map you can pan and zoom, each folder a box of its papers">Map</button>
       </div>
       <button id="lib-venues" class="btn" title="Show or hide the conference tags (like CVPR'24) on the cards"></button>
       <button id="lib-tiles" class="btn" hidden></button>
       <button id="lib-edit" class="btn" hidden></button>
+      <button id="lib-compact" class="btn" hidden></button>
       <button id="lib-groups" class="btn" aria-haspopup="dialog"></button>
-      <button id="lib-fold-all" class="btn" hidden></button>
       <button id="lib-reading" class="btn" title="Show only the papers on your reading list">Reading list</button>
       <button id="lib-new-folder" class="btn">New folder</button>
       <button id="lib-add" class="btn primary">Add paper</button>
@@ -190,6 +190,7 @@
   <script src="/static/library.js"></script>
   <script src="/static/libfolders.js"></script>
   <script src="/static/libmap.js"></script>
+  <script src="/static/liblist.js"></script>
   <script src="/static/citedby.js"></script>
   <script src="/static/reading.js"></script>
   <script src="/static/app.js"></script>

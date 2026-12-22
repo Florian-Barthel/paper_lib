@@ -27,7 +27,7 @@ saved with a small teaser thumbnail.
 - **Library** in a plain folder that you can **sync across your computers through your own private cloud** (OneDrive,
   iCloud Drive, Dropbox, Google Drive): papers, notes and reviews live there, not on anyone's server. Every paper is a
   PDF **named after its title**, in real folders and sub-folders, so the library makes sense without the app too.
-  View it as a list, a grid, a zoomable **map** of all papers with every folder as a square, or a **connections**
+  View it as a file-browser **list**, a zoomable **map** of all papers with every folder as a square, or a **connections**
   map that clusters papers that cite each other. Add a **reading list**
   and supplementary material.
 - **Add papers** by PDF, arXiv ID or link, or paste a text with many links to add them all at once.
@@ -79,7 +79,7 @@ cached in `.cache`, so a paper opens instantly the second time.
 - **Read this paper** in a card's side panel opens that cited paper the same way; **← Back** returns.
 
 **Library** (top left) shows the saved papers with their Figure 1. The top bar holds the count, the library folder
-and the controls: **List / Grid / Map / Connections**, **Large / Small**, **Conferences** (shows or hides the conference
+and the controls: **List / Map / Connections**, **Large / Small**, **Conferences** (shows or hides the conference
 tags on the cards), **Tiles** (Map only), **Visible groups** (an eye per folder and sub-folder shows or hides it; Alt+click shows
 only that one; the Map packs the folders still shown anew, without gaps, and keeps its places for when all are
 shown again), **Collapse all**, **Reading list**, **New folder**,
@@ -88,17 +88,18 @@ preview and shows where it is.
 
 - A click on a paper shows its preview in the side panel, with its folder (change it with the dropdown); double-click
   or **Open paper** opens it.
-- Create a folder with **New folder**, and a folder inside a folder with the **＋** on a folder's header. In the grid,
-  sub-folders are boxes inside their parent. Papers are sorted by date, newest first.
-- Fold a folder shut with the arrow on its header (or a click on an empty part of the header); **Collapse all** /
-  **Expand all** in the top bar (or **Alt+click** on an arrow) folds or opens all folders at once. A folded folder shows only its name and how many papers it holds (with its sub-folders);
-  in the grid it shrinks to a small tile, so all folders fit on one screen. Which folders are folded is remembered.
-  To drop a paper into a sub-folder of a folded folder, hold it over the folded folder for a moment: it opens and
-  shows its sub-folders (in the grid, while you drag, they show at once); it folds shut again after the drop.
-- Drag papers between folders. While you drag in the grid, all cards fold away so every folder and sub-folder is a
-  drop target; hold Ctrl to keep everything open.
-- A card's **⋯** menu adds supplementary material (shown after the paper's last page), moves or removes the paper.
-  Removed papers go to `.paper-map/trash`, so nothing is deleted.
+- Create a folder with **New folder** (in the list: inside the folder that is open), and a folder inside a folder with the
+  **＋** on its title on the map (in Edit mode). Sub-folders are boxes inside their parent.
+- Drag papers between folders: onto a folder row (or the path above the list), or, on the map, carry the paper shown in
+  the side panel onto a folder.
+- A paper's preview in the side panel also adds supplementary material (shown after the paper's last page) or removes
+  the paper. Removed papers go to `.paper-map/trash`, so nothing is deleted.
+- **List**: the library as a file browser, one folder at a time on the full width. Each row has the teaser, title,
+  conference and year, and authors (with "et al."), and the path is shown at the top. A click shows the preview,
+  a double-click opens a paper or a folder; drag papers onto a folder, the `..` row or a part of the path to move
+  them; **New folder** makes one in the open folder. The search box looks through the whole library (title,
+  authors, conference and abstract; the abstracts are read from the PDFs in the background the first time), and
+  the column titles sort by name, conference, date, authors or the day added.
 - **Map**: all papers on one plane you can pan and zoom, each folder a square of its papers (newest first; wide cards whose image area
   has the usual teaser shape, 2 : 1, so the images fill it; below it the year as two digits (when the
   conference tag, which has the year, is hidden) and the title),
@@ -110,7 +111,7 @@ preview and shows where it is.
   higher (also into a hole of at least its height next to it). If the places have become loose over time, a folder's inside (or, rarely, the whole map) is
   packed anew by itself; **↻** does that for all folders. The places are kept in the browser, per card size.
   To move a paper, click it (its preview opens) and then drag it onto another folder or sub-folder; dragging any
-  other card pans the map. **Tiles** shows each folder's papers as one grid of cells instead of cards: the cells
+  other card pans the map. **Organize** trims every folder to what is in it (its height first, then its width) and closes the gaps between folders; the rest of the map stays as it is, and ⌘Z undoes it. **Tiles** shows each folder's papers as one grid of cells instead of cards: the cells
   fill the folder, parted by thin lines, each one the teaser image (shown whole, as large as it fits) above a centred
   caption: the year as two digits (unless the conference tag is shown), then the title, as large as the cell allows. The folders keep the same places either way.
 - **Connections**: one card per paper, a line when one cites the other; papers that cite each other gather in clusters.

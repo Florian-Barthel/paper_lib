@@ -12,7 +12,7 @@
 
 const FMAP = {
   bounds: null,
-  G: 16,              // the room around a card in its cell: the space between two cards
+  G: 22,              // the room around a card in its cell: the space between two cards (and, half of it, to a folder's border)
   tileLine: 2,        // Tiles: the line between cells
   tileFont: [12, 22], // Tiles: the caption's font size, smallest and largest (13 % of the cell's height between)
   tileAspect: 2,      // Tiles: the usual teaser shape (width / height; the median of the library), for the columns
@@ -30,9 +30,30 @@ const FMAP = {
 // library), so the images fill it; the title below. (Connections keeps its own, narrower cards.)
 const FMAP_CARD = { l: { w: 230, h: 150 }, s: { w: 170, h: 116 } };
 const fmapPitch = (card) => ({ w: card.w + FMAP.G, h: card.h + FMAP.G });
-// a folder's edge, in from the edge of its cells: two folders side by side are 4 px apart, a
-// sub-folder's edge lies inside its folder's, and every edge stays outside the cards (G / 2 in)
-const fmapInset = (depth) => Math.min(2 + 2 * depth, FMAP.G / 2 - 3);
+// a folder's edge, in from the edge of its box: a little, so that two folders side by side show two borders
+const fmapInset = () => 2;
+// A folder with sub-folders and papers of its own: those papers are in a box of their own (a pseudo
+// sub-folder, "<folder>/•own", with no title row): always at the top left of its folder, below the title (the
+// sub-folders go around it), and resized like a folder. (Its id is also
+// its key in the saved layout and a data attribute, so a plain character; a rename of the folder renames it.)
+const fmapOwnId = (id) => id + "/\u2022own";
+const fmapHead = (node) => (node.own ? 0 : 1);                  // the rows of a folder's title
+// Every room is a quarter of a cell: between a folder's border and what is in it (and below its title), between
+// a group and the next, between the folders (and the papers' box) inside a group. Only the papers keep the full
+// spacing of a cell, and they do not live on a grid of the whole map: a folder's papers begin where it does (in a
+// quarter of a cell), a sub-folder is wherever it is put (on a grid of quarter cells, like every folder), and its own
+// papers begin there. A folder is w = columns + 1/2 cells wide and h = rows + 1 1/2 high (its title row, and the
+// room above and below the cells). The papers' box (a folder's own papers, when it has sub-folders) is sized in
+// whole cells.
+const FMAP_PAD = 0.25;
+const FMAP_GAP = 0.25;                                   // Organize: between groups, and between the boxes in a group
+const FMAP_V = "\u2022layout 3";                         // saved with the places: they are in this scheme
+const FMAP_V2 = "\u2022layout 2";                        // (the one before: folders on half lines)
+const fmapOff = (node) => (node.own ? { x: 0, y: 0 } : { x: FMAP_PAD, y: fmapHead(node) + FMAP_PAD });   // where its cells begin, in from its top left
+const fmapGrid = (node) => ({ off: 0, step: node.own ? 1 : 0.25 });   // where its top left can be, and its size is a multiple of
+const fmapSnap = (v, g) => g.off + Math.ceil((v - g.off) / g.step - 1e-9) * g.step;               // the next place on the grid
+const fmapNear = (v, g) => g.off + Math.round((v - g.off) / g.step) * g.step;
+const fmapCols = (node, r) => (node.own ? r.w : Math.max(1, Math.floor(r.w - 2 * FMAP_PAD + 1e-9)));     // the columns of cells it has
 const fmapHit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 // a folder's own cards: the cells inside it (x from 0 to w - 1, y from 0 down, below its title) that
@@ -46,13 +67,17 @@ function fmapFreeCells(w, subs, n) {
   return out;
 }
 
-// the rows of cells below its title that a folder needs at width w: for its sub-folders and its own cards
+// the rows of cells a folder needs at (outer) width w: for its sub-folders and its own cards
 function fmapRows(node, L, w = L[node.id].w) {
-  const subs = node.all.map((s) => L[s.id]).filter(Boolean);
-  const cells = fmapFreeCells(w, subs, node.cards.length);
-  return Math.max(1, ...subs.map((q) => q.y + q.h), ...cells.map((c) => c.y + 1));
+  const cols = fmapCols(node, { w });
+  if (node.own) return Math.max(1, Math.ceil(node.cards.length / cols));
+  const subs = node.all.filter((s) => L[s.id]);
+  const cells = fmapFreeCells(cols, [], node.ownBox ? 0 : node.cards.length);
+  return Math.max(1, ...subs.map((s) => L[s.id].y + L[s.id].h), ...cells.map((c) => c.y + 1));
 }
-const fmapMinW = (node, L) => Math.max(1, ...node.all.map((s) => L[s.id].x + L[s.id].w));
+// the height a folder has at width w (with its title and the room above and below its cells)
+const fmapHeight = (node, L, w = L[node.id].w) => (node.own ? 0 : fmapHead(node) + 2 * FMAP_PAD) + fmapRows(node, L, w);
+const fmapMinW = (node, L) => (node.own ? 1 : 2 * FMAP_PAD + Math.max(1, ...node.all.filter((s) => L[s.id]).map((s) => L[s.id].x + L[s.id].w)));
 
 // a box that grew (from height h0): what is newly in its way moves down below it, and so on for what
 // that pushes. What overlapped it already (put there by hand) stays where it is.
@@ -79,20 +104,29 @@ function fmapFit(node, L) {
     fmapFit(s, L);
     if (q.h > h0) fmapPushDown(rects, q, h0);
   }
-  for (const q of rects) {
-    q.x = Math.max(0, q.x); q.y = Math.max(0, q.y);
-    r.w = Math.max(r.w, q.w);
-    q.x = Math.min(q.x, r.w - q.w);
+  // the folder's own papers: at the top left; a sub-folder in their way is moved down below them
+  const ob = node.ownBox && L[node.ownBox.id];
+  if (ob) {
+    ob.x = 0; ob.y = 0;
+    for (const q of rects) if (q !== ob && fmapHit(q, ob)) { q.y = ob.h + FMAP_GAP; fmapPushDown(rects.filter((o) => o !== ob), q, 0); }
   }
-  r.w = Math.max(1, r.w);
-  r.h = Math.max(r.h, 1 + fmapRows(node, L));
+  for (const s of node.all) {                         // (inside the folder's cells, on the grid)
+    const q = L[s.id];
+    q.x = Math.max(0, q.x); q.y = Math.max(0, q.y);
+  }
+  const step = node.own ? 1 : 0.25, up = (v) => Math.ceil(v / step - 1e-9) * step;
+  r.w = up(Math.max(r.w, fmapMinW(node, L)));         // the folder grows to the right with a sub-folder
+  r.h = up(Math.max(r.h, fmapHeight(node, L, r.w)));
 }
 
-// the shapes (in cells) a box of n cards can take: 1 to 12 columns (a folder: 2 at least, for its
-// title, and its title row)
+// the shapes (in cells) a box of n cards can take: 1 to 12 columns (a folder: with its title row and the room
+// around its cells)
 function fmapShapes(n, title) {
   const out = [];
-  for (let c = title ? 2 : 1; c <= Math.max(2, Math.min(n, 12)); c++) out.push({ w: c, h: Math.max(1, Math.ceil(n / c)) + (title ? 1 : 0) });
+  for (let c = 1; c <= Math.max(1, Math.min(n, 12)); c++) {
+    const rows = Math.max(1, Math.ceil(n / c));
+    out.push(title ? { w: c + 2 * FMAP_PAD, h: rows + 1 + 2 * FMAP_PAD } : { w: c, h: rows });
+  }
   return out;
 }
 
@@ -114,21 +148,45 @@ function fmapPackGrid(items, P, aspect) {
   return best;
 }
 
-const FMAP_OWN = "\u0000own";
 // a folder arranged inside from scratch (its sub-folders' places go to L); returns the shapes it can take
 function fmapFreshInside(node, L, P) {
   if (!node.all.length) return fmapShapes(node.cards.length, true);
-  const items = node.all.map((s) => ({ id: s.id, opts: fmapFreshInside(s, L, P) }));
-  if (node.cards.length) items.unshift({ id: FMAP_OWN, opts: fmapShapes(node.cards.length, false), pin: true });
+  const whole = (opts) => opts.map((o) => ({ w: Math.ceil(o.w - 1e-9), h: Math.ceil(o.h - 1e-9) }));     // (packed in whole cells)
+  const items = node.all.filter((s) => !s.own).map((s) => ({ id: s.id, opts: whole(fmapFreshInside(s, L, P)) }));
+  if (node.ownBox) items.unshift({ id: node.ownBox.id, opts: fmapShapes(node.cards.length, false), pin: true });
   const best = fmapPackGrid(items, P, 1.4);
-  for (const q of best.placed) if (q.id !== FMAP_OWN) L[q.id] = { x: q.x, y: q.y, w: q.w, h: q.h, z: 0 };
-  return [{ w: best.w, h: best.h + 1 }];
+  // packed on whole cells (Organize then brings the boxes to a quarter of a cell from each other)
+  for (const q of best.placed) L[q.id] = { x: q.x, y: q.y, w: q.w, h: q.h, z: 0 };
+  if (node.ownBox) Object.assign(L[node.ownBox.id], { x: 0, y: 0 });
+  return [{ w: best.w + 2 * FMAP_PAD, h: best.h + 1 + 2 * FMAP_PAD }];
 }
 // of a new folder's shapes, the one closest to square as drawn (two columns at least, for its title)
 const fmapSquarest = (opts, P) => opts.reduce((b, o) => {
   const dev = (q) => Math.abs(Math.log(q.w * P.w / (q.h * P.h))) + (q.w < 2 ? 1 : 0);
   return dev(o) < dev(b) ? o : b;
 });
+
+// Organize leaves a quarter of a cell between the groups (the top level), sideways and down, and at the corners; the
+// boxes inside a group touch (their borders are on the half lines, so they are never closer than that); anywhere else
+// they can be put as you like. items: [{ id, r, grid }] (r: the box in cells, changed here; grid: where its top left can be).
+// A box in the way is moved right or down, whichever is nearer, past what it meets, and so on for what that meets in
+// turn; of two, the one higher up (then more to the left) stays.
+function fmapSeparate(items, last = null, gap = FMAP_GAP) {
+  const order = [...items].sort((a, b) => (a.id === last) - (b.id === last) || a.r.y - b.r.y || a.r.x - b.r.x);
+  const near = (a, b) => a.x < b.x + b.w + gap - 1e-9 && b.x < a.x + a.w + gap - 1e-9 && a.y < b.y + b.h + gap - 1e-9 && b.y < a.y + a.h + gap - 1e-9;
+  for (let guard = 0, moved = true; moved && guard < 500; guard++) {
+    moved = false;
+    order.forEach((B, i) => {
+      const g = B.grid || { off: 0, step: 0.25 };
+      for (const A of order.slice(0, i)) {
+        if (!near(A.r, B.r)) continue;
+        const right = A.r.x + A.r.w + gap - B.r.x, down = A.r.y + A.r.h + gap - B.r.y;
+        if (right > 0 && right < down) B.r.x = fmapSnap(B.r.x + right, g); else B.r.y = fmapSnap(B.r.y + Math.max(gap, down), g);
+        moved = true;
+      }
+    });
+  }
+}
 
 // the highest free spot for a w x h box among the others, within the columns they take
 function fmapFreeSpot(rects, w, h) {
@@ -141,6 +199,16 @@ function fmapFreeSpot(rects, w, h) {
   return { x: x0, y: y1 };
 }
 
+// where a folder's own papers go when they have no box yet (a layout from before, or papers added to a folder
+// that had none): at the top left, in the shape that is lowest (then the smallest, then the widest) within
+// the folder's width. A sub-folder in the way is moved down by fmapFit.
+function fmapOwnSpot(host, own, L) {
+  const pw = fmapCols(host, L[host.id]), n = own.cards.length;
+  const shapes = fmapShapes(n, false).filter((o) => o.w <= pw);
+  const o = shapes.reduce((b, c) => ((c.h - b.h) || (c.w * c.h - b.w * b.h) || (b.w - c.w)) < 0 ? c : b, shapes[0] || { w: 1, h: n });
+  return { x: 0, y: 0, w: o.w, h: o.h, z: 0 };
+}
+
 // the places of all folders (in cells): the kept ones, new folders added, each made to hold its papers
 function fmapLayout(tops, P) {
   // the library's places, unless the ones here are newer: a read of the library that began before a
@@ -149,21 +217,47 @@ function fmapLayout(tops, P) {
   if (!FMAP.kept || stamp > FMAP.stamp) { FMAP.kept = LIB.data.layout || {}; FMAP.stamp = stamp; }
   const src = FMAP.next || FMAP.kept;
   const L = JSON.parse(JSON.stringify(src));
-  for (const q of Object.values(L)) if (!(q.w >= 1 && q.h >= 2)) Object.assign(q, { w: Math.max(1, q.w | 0), h: Math.max(2, q.h | 0) });
-  if (!tops.some((n) => L[n.id])) {                // nothing kept: all packed afresh
+  const scheme = L[FMAP_V] ? 3 : L[FMAP_V2] ? 2 : 1;     // places from before are converted
+  delete L[FMAP_V]; delete L[FMAP_V2];
+  for (const q of Object.values(L)) if (!(q.w >= 1 && q.h >= 1)) Object.assign(q, { w: Math.max(1, q.w | 0), h: Math.max(1, q.h | 0) });
+  const fresh = !tops.some((n) => L[n.id]);
+  if (fresh) {                                      // nothing kept: all packed afresh, then brought together
     for (const id of Object.keys(L)) delete L[id];
-    const items = tops.map((n) => ({ id: n.id, opts: fmapFreshInside(n, L, P) }));
+    const items = tops.map((n) => ({ id: n.id, opts: fmapFreshInside(n, L, P).map((o) => ({ w: Math.ceil(o.w - 1e-9), h: Math.ceil(o.h - 1e-9) })) }));
     for (const q of fmapPackGrid(items, P, 1.6).placed) L[q.id] = { x: q.x, y: q.y, w: q.w, h: q.h, z: 0 };
+  } else if (scheme < 3) {                          // from folders on half lines (2) or on whole cells (1)
+    // (a folder: a half cell less (2) or more (1) in each direction: the room around its cells; a sub-folder in
+    // scheme 2 is half a cell out from where its cells began)
+    const d = scheme === 2 ? -0.5 : 0.5;
+    const walk = (n) => n.all.forEach((s) => { const q = L[s.id]; if (q && !s.own) { q.w += d; q.h += d; if (scheme === 2) { q.x -= 0.5; q.y -= 0.5; } } walk(s); });
+    tops.forEach((n) => { const q = L[n.id]; if (q) { q.w += d; q.h += d; } walk(n); });
   }
+  // every folder on its grid (quarter cells; the papers' box in whole ones)
+  const onGrid = (n) => {
+    const q = L[n.id];
+    if (q) {
+      const g = fmapGrid(n), step = g.step;
+      q.x = fmapNear(q.x, g); q.y = fmapNear(q.y, g);
+      if (n.up) { q.x = Math.max(0, q.x); q.y = Math.max(0, q.y); }
+      q.w = Math.ceil(q.w / step - 1e-9) * step; q.h = Math.ceil(q.h / step - 1e-9) * step;
+    }
+    n.all.forEach(onGrid);
+  };
+  tops.forEach(onGrid);
   const topZ = () => Math.max(0, ...tops.map((n) => L[n.id]?.z || 0)) + 1;
   // new folders: arranged inside, then a top-level one at the highest free spot, a sub-folder below
   // what is in its folder
   const place = (n, parent) => {
+    if (n.own) {
+      if (!L[n.id]) L[n.id] = fmapOwnSpot(parent, n, L);
+      return;
+    }
     if (!L[n.id]) {
       const o = fmapSquarest(fmapFreshInside(n, L, P), P);
       if (parent) {
         const pr = L[parent.id];
-        L[n.id] = { x: 0, y: fmapRows(parent, L), w: Math.min(o.w, pr.w), h: o.h, z: 0 };
+        const bottoms = parent.all.filter((s) => L[s.id]).map((s) => L[s.id].y + L[s.id].h);
+        L[n.id] = { x: 0, y: bottoms.length ? Math.max(...bottoms) + FMAP_GAP : 0, w: o.w, h: o.h, z: 0 };
       } else {
         // a folder just made here: in the middle of what is in view; else the highest free spot
         const at = FMAP.spawn?.[n.id] || fmapFreeSpot(tops.filter((t) => L[t.id]).map((t) => L[t.id]), o.w, o.h);
@@ -182,11 +276,96 @@ function fmapLayout(tops, P) {
     if (r.h > h0) fmapPushDown(rects, r, h0);
   }
   // only the folders there are (Unsorted's place is kept while it is empty and not shown)
-  const keep = {};
+  if (fresh) fmapCompactAll(tops, L);               // (packed on whole cells: closer together)
+  if (!fresh && scheme < 3) {                       // converted: the boxes that grew are apart again, inside out
+    const relax = (n) => {
+      n.all.forEach(relax);
+      fmapSeparate(n.all.filter((s) => L[s.id]).map((s) => ({ id: s.id, r: L[s.id], grid: fmapGrid(s) })), null, 0);
+      fmapFit(n, L);
+    };
+    tops.forEach(relax);
+    fmapSeparate(tops.filter((n) => !LIB.hidden.has(n.id)).map((n) => ({ id: n.id, r: L[n.id] })));
+  }
+  const keep = { [FMAP_V]: { x: 2, y: 0, w: 1, h: 1, z: 0 } };
   const walk = (n) => { keep[n.id] = L[n.id]; n.all.forEach(walk); };
   tops.forEach(walk);
   if (!keep[""] && src[""]) keep[""] = src[""];
   return keep;
+}
+
+// ---- Organize (top bar button, once per click): the folders are only trimmed and the gaps between them closed;
+// the map is not arranged anew. Each folder first loses the rows it does not use (its height), then the columns (its
+// width); its shape stays as it is. Then a folder moves up or left by the room that freed beside it, and
+// every gap between it and the folder above it (then the one beside it) is closed, so it touches its
+// neighbour. A folder with no neighbour above (or beside) it stays where it is.
+
+// items: [{ r: the box now (moved here), o: the box as it was before it was trimmed, g: the grid its top left is on,
+// f: the edge of the folder the box is in (counts as a neighbour: the box may go up to it), or null (none) }].
+// gap: the room left between neighbours.
+function fmapClose(items, gap = 0) {
+  const snap = (B, v) => fmapSnap(v, B.g);
+  const byY = [...items].sort((a, b) => a.o.y - b.o.y || a.o.x - b.o.x);
+  byY.forEach((B, i) => {                                   // up, by what the boxes above gave up
+    let y = null;
+    for (const A of byY.slice(0, i)) {
+      if (A.o.x < B.o.x + B.o.w && B.o.x < A.o.x + A.o.w) y = Math.max(y ?? -Infinity, A.r.y + A.r.h + (B.o.y - (A.o.y + A.o.h)));
+    }
+    if (y !== null) B.r.y = Math.max(B.f ?? 0, Math.min(B.o.y, snap(B, y)));
+  });
+  const byX = [...items].sort((a, b) => a.o.x - b.o.x || a.o.y - b.o.y);
+  byX.forEach((B, i) => {                                   // left, by what the boxes to the left gave up
+    let x = null;
+    for (const A of byX.slice(0, i)) {
+      if (A.r.y < B.r.y + B.r.h && B.r.y < A.r.y + A.r.h) x = Math.max(x ?? -Infinity, A.r.x + A.r.w + (B.o.x - (A.o.x + A.o.w)));
+    }
+    if (x !== null) B.r.x = Math.max(B.f ?? 0, Math.min(B.o.x, snap(B, x)));
+  });
+  // gaps between neighbours (or the folder's edge) are closed, up first, then left
+  for (let pass = 0; pass < 2; pass++) {
+    for (const B of items.sort((a, b) => a.r.y - b.r.y || a.r.x - b.r.x)) {
+      const above = items.filter((A) => A !== B && A.r.y + A.r.h <= B.r.y && A.r.x < B.r.x + B.r.w && B.r.x < A.r.x + A.r.w);
+      const top = above.length ? snap(B, Math.max(...above.map((A) => A.r.y + A.r.h)) + gap) : B.f;
+      if (top !== null && B.r.y > top) B.r.y = top;
+    }
+    for (const B of items.sort((a, b) => a.r.x - b.r.x || a.r.y - b.r.y)) {
+      const beside = items.filter((A) => A !== B && A.r.x + A.r.w <= B.r.x && A.r.y < B.r.y + B.r.h && B.r.y < A.r.y + A.r.h);
+      const left = beside.length ? snap(B, Math.max(...beside.map((A) => A.r.x + A.r.w)) + gap) : B.f;
+      if (left !== null && B.r.x > left) B.r.x = left;
+    }
+  }
+}
+
+function fmapTrimNode(node, L, old) {
+  const r = L[node.id];
+  const subs = node.all.filter((s) => L[s.id]);
+  for (const s of subs) fmapTrimNode(s, L, old);
+  // (a folder's own papers are a box among the others: nothing is moved through them)
+  fmapClose(subs.map((s) => ({ r: L[s.id], o: old[s.id], g: fmapGrid(s), f: 0 })), FMAP_GAP);
+  fmapSeparate(subs.map((s) => ({ id: s.id, r: L[s.id], grid: fmapGrid(s) })), null, FMAP_GAP);
+  const minW = fmapMinW(node, L), step = node.own ? 1 : 0.25;
+  r.w = Math.max(r.w, minW);                                     // (a box moved right to leave room)
+  r.h = fmapHeight(node, L, r.w);                                // height first
+  while (r.w - step >= minW && fmapHeight(node, L, r.w - step) <= r.h) r.w -= step;     // then width, if the height stays
+}
+
+function fmapCompactAll(tops, L) {
+  const old = JSON.parse(JSON.stringify(L));
+  for (const n of tops) fmapTrimNode(n, L, old);
+  const shown = tops.filter((n) => !LIB.hidden.has(n.id)), g = { off: 0, step: 0.25 };
+  fmapClose(shown.map((n) => ({ r: L[n.id], o: old[n.id], g, f: null })), FMAP_GAP);       // (a quarter of a cell stays between groups)
+  fmapSeparate(shown.map((n) => ({ id: n.id, r: L[n.id], grid: g })));
+}
+
+// the Organize button: trims what is on the map now, once (⌘Z puts the folders back)
+function fmapCompactNow() {
+  if (LIB.view !== "map" || !FMAP.layout || !FMAP.tops) return;
+  const L = JSON.parse(JSON.stringify(FMAP.layout));
+  fmapCompactAll(FMAP.tops, L);
+  if (fmapSame(L, FMAP.layout)) { toast("Nothing to organize.", 1800); return; }
+  fmapRemember("organizing the folders", FMAP.layout);
+  FMAP.next = L;
+  renderFolderMap();
+  toast("Organized. ⌘Z puts the folders back.", 2500);
 }
 
 // the places are saved in the library when they change
@@ -204,7 +383,7 @@ async function fmapSaveLayout(L) {
 }
 
 // a card of the Map: a paper, or a stack (p.stackId: the newest paper's teaser, the stack's name, the number of papers)
-const fmapStackAttrs = (p) => (p.stackId ? ` stack" data-stack="${esc(p.stackId)}` : "");
+const fmapStackAttrs = (p) => (p.stackId ? ` stack" data-stack="${esc(p.stackId)}" data-keys="${p.stackPapers.map((x) => esc(x.key)).join(" ")}` : "");
 const fmapTitle = (p) => (p.stackId ? stackName(p.stackId, p.stackPapers) : p.title);
 const fmapBadge = (p) => (p.stackId ? `<span class="lib-stack-n">${STACK_SVG}${p.stackPapers.length}</span>` : "");
 const fmapTip = (p) => esc(p.stackId ? `${fmapTitle(p)}: a stack of ${p.stackPapers.length} papers\n${p.stackPapers.map((x) => x.title).join("\n")}` : p.title);
@@ -260,26 +439,36 @@ function fmapTilesHtml(papers, X, Y, W, H) {
 
 // a folder at cell (ax, ay) (its top-left), drawn inside an element whose top-left is at (ox, oy) px
 function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
-  const L = FMAP.layout, P = FMAP.P, r = L[node.id], m = fmapInset(node.depth), g2 = FMAP.G / 2;
+  const L = FMAP.layout, P = FMAP.P, r = L[node.id], m = fmapInset(node), g2 = FMAP.G / 2;
   const left = ax * P.w + m, top = ay * P.h + m, W = r.w * P.w - 2 * m, H = r.h * P.h - 2 * m;
-  const cells = fmapFreeCells(r.w, node.all.map((s) => L[s.id]), node.cards.length);
-  const at = (c) => [(ax + c.x) * P.w + g2 - left, (ay + 1 + c.y) * P.h + g2 - top];
+  // the cards, in the cells they fill: all of the folder's cells, or (with sub-folders) its box of its own.
+  // The cells begin in from the folder's top left (the room around them, the title row).
+  const off = fmapOff(node), cx0 = ax + off.x, cy0 = ay + off.y, cols = fmapCols(node, r);
+  const rows = Math.max(1, Math.floor(r.h - off.y - (node.own ? 0 : FMAP_PAD) + 1e-9));
+  const cells = node.own ? node.cards.map((_, i) => ({ x: i % r.w, y: Math.floor(i / r.w) })) : fmapFreeCells(cols, [], node.cards.length);
+  const at = (c) => [(cx0 + c.x) * P.w + g2 - left, (cy0 + c.y) * P.h + g2 - top];
   let cards = "";
-  if (node.cards.length && LIB.tiles && !node.all.length)
-    cards = fmapTilesHtml(node.cards, g2 - m, P.h - m + g2, r.w * P.w - FMAP.G, (r.h - 1) * P.h - FMAP.G);
+  if (node.ownBox) cards = "";                                     // (drawn in its box)
+  else if (node.cards.length && LIB.tiles && !node.own)
+    cards = fmapTilesHtml(node.cards, off.x * P.w + g2 - m, off.y * P.h + g2 - m, cols * P.w - FMAP.G, rows * P.h - FMAP.G);
   else if (node.cards.length && LIB.tiles) {
     const { font, capH } = fmapTileCaption(card.h);
     cards = node.cards.map((p, i) => fmapTileCellHtml(p, ...at(cells[i]), card.w, card.h, font, capH)).join("");
   } else cards = node.cards.map((p, i) => fmapCardHtml(p, ...at(cells[i]), card)).join("");
+  if (node.own)                                                     // a folder's own papers, in a box of their own
+    return `<div class="fmap-folder fmap-ownf" data-folder="${esc(node.id)}" style="left:${left - ox}px;top:${top - oy}px;width:${W}px;height:${H}px;z-index:${r.z || 0}">
+      ${cards}
+      <div class="fmap-rs" data-rs="rb" title="Drag to resize"></div>
+    </div>`;
   const subs = [...node.subs].sort((a, b) => (L[a.id].z || 0) - (L[b.id].z || 0))
-    .map((s) => { const q = L[s.id]; return fmapFolderHtml(s, ax + q.x, ay + 1 + q.y, left, top, "", card); }).join("");
+    .map((s) => { const q = L[s.id]; return fmapFolderHtml(s, cx0 + q.x, cy0 + q.y, left, top, "", card); }).join("");
   // the title row: a bar at its top (dragged to move the folder; its buttons on the right), the name below
   const row = P.h - m, bar = Math.round(row * (node.depth ? 0.24 : 0.22));
   // the name as large as the title allows (a sub-folder's a little smaller); made smaller only when it is
   // too long for the folder (fmapFitNames). The count and the pencil keep their size.
-  const headH = row - bar, fs = headH * (node.depth ? 0.6 : 0.68), small = headH * 0.21, pad = g2 - m + 6;
+  const headH = row - bar, fs = headH * (node.depth ? 0.6 : 0.68), small = headH * 0.21, pad = Math.max(10, g2 - m + 6);
   const acts = node.id ? `<span class="fmap-acts"><button class="fmap-act" data-act="sub" title="New folder inside this one">＋</button><button class="fmap-act" data-act="del" title="Delete this folder (its papers and sub-folders move up one level)">×</button></span>` : "";
-  const empty = !node.papers.length && !node.all.length ? `<div class="fmap-empty" style="left:${g2 - m}px;top:${P.h - m + g2}px">No papers</div>` : "";
+  const empty = !node.papers.length && !node.all.length ? `<div class="fmap-empty" style="left:${off.x * P.w + g2 - m}px;top:${off.y * P.h + g2 - m}px">No papers</div>` : "";
   return `<div class="fmap-folder${node.depth ? " sub" : ""}" data-folder="${esc(node.id)}" style="${tint}left:${left - ox}px;top:${top - oy}px;width:${W}px;height:${H}px;z-index:${r.z || 0}">
       <div class="fmap-bar" title="Drag to move “${esc(node.label)}”" style="height:${bar}px;font-size:${(bar * 0.5).toFixed(1)}px"><span class="fmap-grip"></span>${acts}</div>
       <div class="fmap-head" title="${esc(node.label)} · double-click to rename it" style="left:${pad}px;right:${pad}px;top:${bar}px;height:${row - bar}px"><span class="fmap-name" style="font-size:${fs.toFixed(1)}px">${esc(node.name)}</span>${node.id ? `<button class="fmap-act fmap-pen" data-act="rename" title="Rename this folder (on disk too)" style="font-size:${small.toFixed(1)}px">✎</button>` : ""}<span class="fmap-count" style="font-size:${small.toFixed(1)}px">${node.total}</span></div>
@@ -329,6 +518,16 @@ function renderFolderMap() {
   }
   const depth = (n, d) => { n.depth = d; n.all.sort((a, b) => a.name.localeCompare(b.name)); n.all.forEach((s) => depth(s, d + 1)); n.total = n.papers.length + n.all.reduce((t, s) => t + s.total, 0); };
   tops.forEach((n) => depth(n, 0));
+  // a folder with sub-folders and papers: its papers are a box of their own among the sub-folders
+  for (const n of [...nodes.values()]) {
+    if (!n.all.length || !n.cards.length) continue;
+    const id = fmapOwnId(n.id);
+    const o = { id, own: true, host: n, up: n, name: "", label: n.label, papers: n.papers, cards: n.cards, subs: [], all: [], depth: n.depth + 1, total: n.papers.length };
+    n.ownBox = o;
+    n.all.push(o);
+    n.subs.push(o);
+    nodes.set(id, o);
+  }
   const placed = tops.filter((n) => n.id || n.total);          // Unsorted only when it holds papers
   const shown = placed.filter((n) => !LIB.hidden.has(n.id));
   if (!shown.length) {
@@ -355,15 +554,46 @@ function renderFolderMap() {
     const hidden = placed.length - shown.length;
     box.innerHTML = `<div class="map-stage fmap">
       <div class="map-world">${html}</div>
+      <label class="map-search" title="Search the whole library: title, authors, conference and abstract (Ctrl+F). Cards that do not match are hidden.">
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="map-q" type="search" placeholder="Search title, authors, abstract…" autocomplete="off" spellcheck="false" value="${esc(FL.q)}">
+        <span id="map-q-n"></span>
+      </label>
       <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hidden ? ` (${hidden} hidden)` : ""} · drag to pan, wheel to zoom${LIB.edit ? " · drag a folder by its top bar to move it, by its bottom-right corner to resize it · ⌘Z undoes" : " · Edit (or hold Ctrl): move, resize or delete folders"} · drag the selected paper onto a folder to move it there, or hold it over another paper to stack them</div>
       <div class="map-zoom"><button data-z="in" title="Zoom in">+</button><button data-z="fit" title="Show all">⤢</button><button data-z="out" title="Zoom out">−</button><button data-z="pack" title="Arrange all folders anew, packed as tightly as possible">↻</button></div>
     </div>`;
   }
   fitMapTitles();
   fmapFitNames();
+  mapApplySearch();
   markPreviewed();
   if (!MAP.view) mapFit();
   else mapApplyView();
+}
+
+// the search: the cards that do not match are hidden (a stack is shown when any of its papers matches), a
+// folder with none left is faded
+function mapApplySearch() {
+  const stage = $("#lib-body .map-stage.fmap");
+  if (!stage) return;
+  const terms = flTerms(), on = terms.length > 0;
+  const ok = on ? flMatcher() : null;
+  stage.classList.toggle("searching", on);
+  let found = 0, all = 0;
+  stage.querySelectorAll(".map-card").forEach((c) => {
+    const hit = !on || (c.dataset.keys ? c.dataset.keys.split(" ") : [c.dataset.key]).some(ok);
+    c.classList.toggle("nomatch", !hit);
+    all++;
+    if (hit) found++;
+  });
+  stage.querySelectorAll(".fmap-folder").forEach((f) => f.classList.toggle("nohit", on && !f.querySelector(".map-card:not(.nomatch)")));
+  const n = $("#map-q-n");
+  if (n) {
+    const pending = on && FL.hits && FL.hits.q === FL.q.trim() ? FL.hits.pending : 0;
+    n.textContent = on ? `${found} of ${all}` : "";
+    n.title = pending ? `The abstracts of ${pending} papers are still being read: more may match` : "";
+    n.classList.toggle("wait", !!pending);
+  }
 }
 
 // folders under others (put there by hand, or shown again with Visible groups) are never moved out of
@@ -374,8 +604,8 @@ function fmapUnderHtml(shown, tint) {
   const L = FMAP.layout, P = FMAP.P;
   const byZ = (a, b) => (L[a.id].z || 0) - (L[b.id].z || 0);
   const px = (n, ax, ay, top) => {
-    const r = L[n.id], m = fmapInset(n.depth);
-    return { n, top, x: ax * P.w + m, y: ay * P.h + m, w: r.w * P.w - 2 * m, h: r.h * P.h - 2 * m, head: P.h - m };
+    const r = L[n.id], m = fmapInset(n);
+    return { n, top, x: ax * P.w + m, y: ay * P.h + m, w: r.w * P.w - 2 * m, h: r.h * P.h - 2 * m, head: n.own ? 0 : P.h - m };
   };
   const meet = (a, b) => {
     const x0 = Math.max(a.x, b.x), y0 = Math.max(a.y, b.y), x1 = Math.min(a.x + a.w, b.x + b.w), y1 = Math.min(a.y + a.h, b.y + b.h);
@@ -390,12 +620,12 @@ function fmapUnderHtml(shown, tint) {
       const t = tint(a.top);
       html += `<div class="fmap-under" style="${t}left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px"></div>`;
       for (const q of parts) html += `<div class="fmap-under-part" style="${t}left:${q.x}px;top:${q.y}px;width:${q.w}px;height:${q.h}px"></div>`;
-      if (sibs.slice(i + 1).some((b) => meet({ ...a, h: a.head }, b)))
+      if (!a.n.own && sibs.slice(i + 1).some((b) => meet({ ...a, h: a.head }, b)))
         html += `<div class="fmap-under-tag" data-folder="${esc(a.n.id)}" style="${t}left:${a.x}px;top:${a.y}px" title="${esc(a.n.label)} is under other folders · drag to move it">${esc(a.n.name)}</div>`;
     });
     for (const a of sibs) if (a.n.subs.length) {
-      const ax = Math.round((a.x - fmapInset(a.n.depth)) / P.w), ay = Math.round((a.y - fmapInset(a.n.depth)) / P.h);
-      group([...a.n.subs].sort(byZ).map((s) => px(s, ax + L[s.id].x, ay + 1 + L[s.id].y, a.top)));
+      const o = fmapOff(a.n), ax = (a.x - fmapInset(a.n)) / P.w + o.x, ay = (a.y - fmapInset(a.n)) / P.h + o.y;
+      group([...a.n.subs].sort(byZ).map((s) => px(s, ax + L[s.id].x, ay + L[s.id].y, a.top)));
     }
   };
   group([...shown].sort(byZ).map((n) => px(n, L[n.id].x, L[n.id].y, n.id)));
@@ -591,7 +821,7 @@ function packBest(entries, W, gap) {
 // Map: the paper shown in the side panel can be carried to another folder. A copy of its card follows
 // the pointer (at the map's zoom), the folder under it is marked, and dropping it there moves the paper.
 function fmapFolderAt(x, y) {
-  return document.elementsFromPoint(x, y).find((el) => el.matches?.("#lib-body .fmap-folder")) || null;
+  return document.elementsFromPoint(x, y).find((el) => el.matches?.("#lib-body .fmap-folder:not(.fmap-ownf)")) || null;
 }
 // held this long over another card, the carried paper is stacked with it when released (before that,
 // and anywhere else, the folder under the pointer is the target, as usual)
@@ -715,12 +945,15 @@ function fmapArrangeMove(d, e) {
   }
   const s = d.base[id], up = node.up && d.base[node.up.id];
   const k = MAP.view.k, dx = (e.clientX - d.x) / k, dy = (e.clientY - d.y) / k;
-  const cx = Math.round(dx / P.w), cy = Math.round(dy / P.h);
+  const unit = node.own ? 1 : 0.25;                // a folder moves and grows by quarter cells, the papers' box by whole cells
+  const cx = Math.round(dx / (P.w * unit)) * unit, cy = Math.round(dy / (P.h * unit)) * unit;
   if (d.mode === "move") {
     d.folder.classList.add("lifted");
     d.folder.style.transform = `translate(${dx}px,${dy}px)`;
     let x = s.x + cx, y = s.y + cy;
-    if (up) { x = Math.max(0, Math.min(x, up.w - s.w)); y = Math.max(0, y); }
+    if (up) {                                       // (inside its folder)
+      x = Math.max(0, Math.min(x, up.w - 2 * FMAP_PAD - s.w)); y = Math.max(0, y);
+    }
     d.to = { x, y };
     if (!d.slot) {
       d.slot = document.createElement("div");
@@ -736,14 +969,14 @@ function fmapArrangeMove(d, e) {
   const L = JSON.parse(JSON.stringify(d.base));
   const left = d.mode.includes("l"), topc = d.mode.includes("t");
   let w = s.w + (left ? -cx : cx), h = s.h + (topc ? -cy : cy);
-  // a sub-folder stays inside its folder
-  const maxW = up ? (left ? s.x + s.w : up.w - s.x) : Infinity, maxH = up && topc ? s.y + s.h : Infinity;
+  // a sub-folder stays inside its folder, which grows to the right (and down) with it
+  const maxW = up && left ? s.x + s.w : Infinity, maxH = up && topc ? s.y + s.h : Infinity;
   w = Math.max(fmapMinW(node, L), Math.min(w, maxW));
   // of the sizes that hold what is in it, the one closest to the pointer (too small for its papers, it
   // gets wider or taller, whichever is nearer)
   let best = null;
-  for (let w2 = w; w2 <= w + 40 && (w2 <= maxW || w2 === w); w2++) {
-    const h2 = Math.max(Math.min(h, maxH), 1 + fmapRows(node, L, w2));
+  for (let w2 = w; w2 <= w + 40 && (w2 <= maxW || w2 === w); w2 += unit) {
+    const h2 = Math.max(Math.min(h, maxH), fmapHeight(node, L, w2));
     const dist = (w2 - w) * P.w + Math.abs(h2 - h) * P.h;
     if (!best || dist < best.dist) best = { w: w2, h: h2, dist };
   }

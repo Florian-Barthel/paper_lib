@@ -590,6 +590,7 @@ body.page-library #controls { display: none !important; }
   font-size: 12.5px; cursor: pointer; font-weight: 600;
 }
 .p-save:hover:not(:disabled) { background: var(--accent-soft); }
+.p-save[hidden] { display: none; }
 .p-save.saved { border-color: #b2f2bb; background: #ebfbee; color: #2b8a3e; cursor: default; }
 #btn-save-paper { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 #btn-save-paper[hidden] { display: none; }
@@ -968,7 +969,6 @@ body.page-library #lib-bar { display: flex; }
 .map-stage.carrying, .map-stage.carrying * { cursor: grabbing !important; }
 .fmap-folder.drop { box-shadow: 0 0 0 4px var(--accent); }
 .fmap-folder.sub.drop { background: var(--accent-soft); }
-.fmap-own { position: absolute; border: 1.5px dashed var(--g-line, var(--line)); border-radius: 12px; pointer-events: none; }
 /* the conference tags on the cards can be hidden (top bar: Conferences) */
 #lib-venues { display: inline-flex; align-items: center; gap: 5px; }
 #lib-venues.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
@@ -1118,3 +1118,114 @@ body.page-library #lib-bar { display: flex; }
 /* (not while a folder is being moved or resized, even when Ctrl is let go meanwhile) */
 #lib-body:not(.fmap-edit):not(:has(.arranging)) :is(.fmap-bar, .fmap-rs, .fmap-under-tag) { display: none; }
 #lib-edit.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* ------------------------------------------------------------------ Library, List: a file browser */
+#lib-body.filelist { margin: 0; }
+.fl { --fl-cols: 68px minmax(0, 3fr) 112px 88px minmax(0, 2fr) 112px 56px; padding: 0 16px 40px; }
+.fl.searching { --fl-cols: 68px minmax(0, 3fr) 112px 88px minmax(0, 2fr) minmax(0, 1.2fr) 112px 56px; }
+.fl-nav { position: sticky; top: 0; z-index: 6; height: 54px; display: flex; align-items: center; gap: 10px; background: #f6f7f9; }
+.fl-upbtn {
+  flex: none; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink-2);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.fl-upbtn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.fl-upbtn:disabled { opacity: .4; cursor: default; }
+.fl-path {
+  flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; gap: 2px; padding: 0 8px; overflow: hidden; white-space: nowrap;
+  background: #fff; border: 1px solid var(--line); border-radius: 8px; font-size: 14px;
+}
+.fl-crumb { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 4px 8px; border-radius: 6px; color: var(--ink-2); cursor: pointer; font-size: 14px; }
+button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
+.fl-crumb.cur { color: var(--ink); font-weight: 650; cursor: default; }
+.fl-sep { color: var(--ink-3); padding: 0 2px; }
+.fl-search {
+  flex: none; width: min(360px, 34%); height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--ink-3);
+  background: #fff; border: 1px solid var(--line); border-radius: 8px; cursor: text;
+}
+.fl-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--accent); }
+.fl-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 13.5px; color: var(--ink); }
+.fl-head, .fl-row { display: grid; grid-template-columns: var(--fl-cols); align-items: center; column-gap: 14px; }
+.fl-head {
+  position: sticky; top: 54px; z-index: 5; height: 32px; padding: 0 12px; background: #f6f7f9; border-bottom: 1px solid var(--line);
+  font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .4px; color: var(--ink-3);
+}
+.fl-h { border: 0; background: transparent; padding: 4px 0; text-align: left; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
+.fl-h:hover, .fl-h.on { color: var(--ink); }
+.fl-h.right { text-align: right; }
+.fl-h .arr { margin-left: 5px; font-size: 9px; color: var(--accent); }
+.fl-date { color: var(--ink-2); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fl-rows { background: #fff; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 10px 10px; min-height: 120px; }
+.fl-row {
+  position: relative; height: 48px; padding: 0 12px; border-bottom: 1px solid #eef0f3; cursor: default; user-select: none; font-size: 13.5px;
+}
+.fl-row:last-child { border-bottom: 0; }
+.fl-row:hover { background: #f4f6fb; }
+.fl-row.sel { background: var(--accent-soft); }
+.fl-row.previewed { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.fl-row.dragging { opacity: .45; }
+.fl-row.fl-drop, .fl-crumb.fl-drop, .fl-upbtn.fl-drop { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.fl-ico { height: 34px; display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
+.fl-ico img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 4px; background: #fff; }
+.fl-noimg { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #eef0f3; color: var(--ink-3); font-size: 10px; font-weight: 700; letter-spacing: .5px; }
+.fl-name { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.fl-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #0b101b; font-weight: 500; }
+.fl-folder .fl-t, .fl-up .fl-t { font-weight: 650; }
+.fl-snip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ink-3); line-height: 1.3; }
+.fl-venue { display: flex; align-items: center; min-width: 0; }
+.fl-venue .venue { max-width: none; font-size: 11.5px; padding: 2px 7px; }
+.fl-auth, .fl-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.fl-auth.muted { color: var(--ink-3); font-style: italic; }
+.fl-where { font-size: 12.5px; color: var(--ink-3); }
+.fl-added { color: var(--ink-3); font-size: 12.5px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fl-act { display: flex; justify-content: flex-end; gap: 4px; }
+.fl-act button {
+  width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink-3);
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1;
+}
+.fl-act button:hover { border-color: var(--accent); color: var(--accent); background: #fff; }
+.fl-act .fl-del:hover { border-color: #c62828; color: #c62828; }
+.fl-folder .fl-act button, .fl-paper .fl-bm:not(.on) { opacity: 0; }
+.fl-row:hover .fl-act button, .fl-row.sel .fl-act button, .fl-act button:focus-visible { opacity: 1; }
+.fl-bm.on { color: var(--accent); }
+.fl-bm.on svg.bm { fill: currentColor; }
+.fl-rename { width: min(420px, 100%); font: inherit; font-weight: 650; padding: 3px 6px; border: 1px solid var(--accent); border-radius: 6px; outline: 0; box-shadow: 0 0 0 3px var(--accent-soft); }
+.fl-row mark { background: #ffe8a3; color: inherit; border-radius: 2px; padding: 0 1px; }
+.fl-empty { padding: 28px 16px; margin: 0; }
+.fl-status { padding: 10px 12px; font-size: 12.5px; color: var(--ink-3); }
+
+/* Map: the search box (top left); cards that do not match are hidden */
+.map-search {
+  position: absolute; left: 12px; top: 12px; z-index: 6; width: min(340px, calc(100% - 24px)); height: 34px; display: flex; align-items: center; gap: 8px;
+  padding: 0 10px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); color: var(--ink-3); cursor: text;
+}
+.map-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--accent); }
+.map-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 13.5px; color: var(--ink); }
+#map-q-n { flex: none; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+#map-q-n.wait::after { content: " …"; }
+.map-card.nomatch, .fmap .map-card.tile.nomatch { display: none !important; }
+.fmap-folder.nohit { opacity: .35; }
+/* Tiles: with some cells gone the lines between them would show as grey blocks */
+.map-stage.searching .fmap-tiles { background: transparent; }
+.map-stage.searching .map-card.tile { outline: 1px solid var(--g-line, var(--line)); outline-offset: -1px; }
+
+/* sub-folders: a clearly visible border, the folder's own ink colour mixed into its line colour */
+/* a folder's border is drawn on top of it, not as a border: it takes no room, so a card is the same distance from the
+   left and right (and top and bottom) edge, and never touches the line */
+.fmap-folder, .fmap-folder.sub { border: 0; }
+.fmap-folder::before { content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; border-radius: inherit; border: 2px solid var(--g-line, var(--line)); }
+.fmap-folder.sub::before { border: 3px solid color-mix(in srgb, var(--g-ink, #5b6475) 60%, var(--g-line, var(--line))); }
+.fmap-folder.sub { background: rgba(255, 255, 255, .42); }
+#lib-body .lib-folder.lib-sub, #lib-body.grid .lib-folder.lib-sub { border: 2px solid color-mix(in srgb, var(--g-ink, #5b6475) 60%, var(--g-line, var(--line))); }
+#lib-body .lib-folder.lib-sub.drop, #lib-body.grid .lib-folder.lib-sub.drop { border-color: var(--accent); }
+
+/* Map: a folder's own papers (when it has sub-folders) are a box at its top left: only an outline in edit mode (dashed,
+   with a corner to resize it, like a folder), else just the cards */
+.fmap-folder.fmap-ownf { background: none; box-shadow: none; border: 0; }
+.fmap-ownf::before { content: ""; position: absolute; inset: 0; border-radius: 10px; border: 1.5px dashed color-mix(in srgb, var(--g-ink, #5b6475) 55%, transparent); pointer-events: none; display: none; }
+#lib-body.fmap-edit .fmap-ownf::before, #lib-body:has(.arranging) .fmap-ownf::before { display: block; }
+#lib-body:not(.fmap-edit):not(:has(.arranging)) .fmap-ownf > .fmap-rs { display: none; }
+
+/* a paper's preview: the things you do to the paper itself */
+.p-manage { margin-top: 10px; }
+.p-danger { color: #c92a2a; border-color: #f1b0b0; }
+.p-danger:hover { background: #fff0f0; }

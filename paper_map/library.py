@@ -391,6 +391,69 @@ def details(key: str) -> dict:
             "source": i.get("source")}
 
 
+# ---------------------------------------------------------------------------- search
+# The library's search (the list view): every word typed must be in the paper's title, its authors, its
+# conference or its abstract. Abstracts are read from the PDFs once (as the preview does); papers that
+# have none yet are read in the background after a first search, which says how many are still to go.
+
+_abstract_filler: threading.Thread | None = None
+
+
+def _fold(s) -> str:
+    """Lower case and without accents, so that "Muller" finds "Müller"."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", str(s or "").lower()) if not unicodedata.combining(c))
+
+
+def _read_abstracts(keys: list[str]) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        list(ex.map(lambda k: _safely(details, k), keys))
+
+
+def _safely(fn, *a):
+    try:
+        return fn(*a)
+    except Exception:
+        return None
+
+
+def search(q: str) -> dict:
+    """The papers matching q: {"keys": [...], "snippets": {key: abstract excerpt}, "pending": how many
+    abstracts are still being read}. A match only in the abstract comes with an excerpt of it."""
+    terms = [t for t in _fold(q).split() if t]
+    if not terms:
+        return {"keys": [], "snippets": {}, "pending": 0}
+    r = root()
+    base = r / DATA / "papers"
+    dirs, infos = _paper_infos(base) if base.exists() else ([], [])
+    keys, snippets, todo = [], {}, []
+    for d, i in zip(dirs, infos):
+        if not i or not i.get("pdf") or not (r / i["pdf"]).exists():
+            continue
+        if "abstract" not in i:
+            todo.append(d.name)
+        head = _fold(" ".join([str(i.get("title") or ""), " ".join(i.get("authors") or []), str(i.get("venue") or ""),
+                               str(i.get("year") or ""), str(i.get("file") or "")]))
+        ab = i.get("abstract") or ""
+        full = _fold(ab)
+        both = head + "\n" + full
+        if not all(t in both for t in terms):
+            continue
+        keys.append(d.name)
+        if not all(t in head for t in terms) and ab:
+            # the excerpt: around the first of the words found in the abstract (its characters are those
+            # of the folded text, which has the same length as the original unless a letter expanded)
+            at = min((full.find(t) for t in terms if t in full), default=0)
+            a, b = max(0, at - 60), min(len(ab), at + 120)
+            snippets[d.name] = ("…" if a else "") + ab[a:b].strip() + ("…" if b < len(ab) else "")
+    global _abstract_filler
+    if todo and not (_abstract_filler and _abstract_filler.is_alive()):
+        _abstract_filler = threading.Thread(target=_read_abstracts, args=(todo,), daemon=True)
+        _abstract_filler.start()
+    return {"keys": keys, "snippets": snippets, "pending": len(todo)}
+
+
 def pdf_path(key: str) -> Path | None:
     """Where the paper's PDF is (found again by content if it was moved or renamed outside the app)."""
     rel = info(key).get("pdf")
@@ -607,9 +670,9 @@ def _rename_files(key: str, base: str) -> None:
 
 
 def add(key: str, pdf: bytes, name: str, source: str | None = None, ref_key: str | None = None,
-        touch: bool = True) -> bool:
-    """Put a paper into the library (once): its PDF goes into the library folder, named after the
-    file name until its title is known. Returns True if it was new."""
+        touch: bool = True, folder: str = "") -> bool:
+    """Put a paper into the library (once): its PDF goes into the library folder (or the given folder of
+    it), named after the file name until its title is known. Returns True if it was new."""
     with _lock:
         cur = info(key)
         new = pdf_path(key) is None
@@ -617,7 +680,9 @@ def add(key: str, pdf: bytes, name: str, source: str | None = None, ref_key: str
         if new:
             stem = Path(name).stem if name.lower().endswith(".pdf") else name
             base = safe_name(cur.get("title") or stem)
-            p = _unique(root() / f"{base}.pdf")
+            where = _folder_dir(folder)
+            where.mkdir(parents=True, exist_ok=True)
+            p = _unique(where / f"{base}.pdf")
             _write_bytes(p, pdf)
             cur.update(pdf=_rel(p), named=base)
             d = paper_dir(key)
@@ -1109,7 +1174,9 @@ def save_map_layout(folders: dict, stamp: float = 0) -> None:
         if not isinstance(fid, str) or not isinstance(r, dict):
             raise ValueError("Not a layout.")
         try:
-            out[fid[:500]] = {k: int(r[k]) for k in ("x", "y", "w", "h")} | {"z": int(r.get("z") or 0)}
+            # places and sizes are in quarter cells
+            quarter = lambda v: (lambda h: int(h) if h == int(h) else h)(round(float(v) * 4) / 4)
+            out[fid[:500]] = {k: quarter(r[k]) for k in ("x", "y", "w", "h")} | {"z": int(r.get("z") or 0)}
         except (KeyError, TypeError, ValueError):
             raise ValueError("Not a layout.")
     with _lock:

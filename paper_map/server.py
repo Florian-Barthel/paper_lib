@@ -15,7 +15,7 @@ from html import unescape
 from pathlib import Path
 from urllib.parse import urljoin
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -510,7 +510,8 @@ def _run(job: Job, data: bytes) -> None:
         _work.notify_all()
 
 
-def _start(name: str, data: bytes, save: bool = False, source: str | None = None, touch: bool = True) -> dict:
+def _start(name: str, data: bytes, save: bool = False, source: str | None = None, touch: bool = True,
+           folder: str = "") -> dict:
     """A job for a PDF. With save, the PDF goes into the library (papers you add yourself; cited
     papers opened from a card join it once you write a note or review on them)."""
     if not data.startswith(b"%PDF-"):
@@ -525,7 +526,9 @@ def _start(name: str, data: bytes, save: bool = False, source: str | None = None
     new = None
     if save:
         try:
-            new = library.add(job.key, data, name, source, touch=touch)
+            new = library.add(job.key, data, name, source, touch=touch, folder=folder)
+        except ValueError:
+            raise HTTPException(400, "Unknown folder.")
         except OSError as e:
             traceback.print_exc()
             job.paper["warnings"] = [f"Could not save the paper to the library: {e}"]
@@ -536,9 +539,10 @@ def _start(name: str, data: bytes, save: bool = False, source: str | None = None
 
 
 @app.post("/api/jobs")
-async def create_job(file: UploadFile = File(...)):
+async def create_job(file: UploadFile = File(...), folder: str = Form("")):
+    """folder: where in the library a new paper goes (the folder open in the library's list view)."""
     data = await file.read()
-    return _start(file.filename or "paper.pdf", data, save=True, source=file.filename)
+    return _start(file.filename or "paper.pdf", data, save=True, source=file.filename, folder=folder)
 
 
 def _pdf_from_link(u: str) -> bytes | None:
@@ -568,6 +572,7 @@ def _pdf_from_link(u: str) -> bytes | None:
 
 class UrlIn(BaseModel):
     url: str
+    folder: str = ""
 
 
 @app.post("/api/jobs/url")
@@ -584,7 +589,7 @@ def create_job_from_url(body: UrlIn):
         raise HTTPException(400, str(e))
     if not data:
         raise HTTPException(400, "Could not download a PDF from that link.")
-    return _start(u.rsplit("/", 1)[-1] or "paper.pdf", data, save=True, source=body.url.strip())
+    return _start(u.rsplit("/", 1)[-1] or "paper.pdf", data, save=True, source=body.url.strip(), folder=body.folder)
 
 
 @app.get("/api/jobs/{job_id}")
@@ -690,8 +695,9 @@ def _in_library(ref: dict, parsed: dict, key: str) -> str | None:
 
 
 @app.post("/api/jobs/{job_id}/refs/{idx}/library")
-def save_cited(job_id: str, idx: int):
-    """Put a cited paper into the library (its PDF is downloaded if need be), without opening it."""
+def save_cited(job_id: str, idx: int, folder: str = ""):
+    """Put a cited paper into the library (its PDF is downloaded if need be), without opening it: in the
+    given folder, else in none."""
     job, ref, parsed, key = _cited(job_id, idx)
     found = _in_library(ref, parsed, key)
     if found:                        # already there: nothing to download
@@ -699,7 +705,10 @@ def save_cited(job_id: str, idx: int):
     data = _cited_pdf(parsed, key)
     pkey = hashlib.sha1(data).hexdigest()[:20]
     title = (ref.get("display") or {}).get("title") or parsed.get("title") or "paper"
-    new = library.add(pkey, data, title, f"cited in {job.paper.get('title') or 'a paper'}", ref_key=key)
+    try:
+        new = library.add(pkey, data, title, f"cited in {job.paper.get('title') or 'a paper'}", ref_key=key, folder=folder)
+    except ValueError:
+        raise HTTPException(400, "Unknown folder.")
     try:
         pages = len(pymupdf.open(stream=data, filetype="pdf"))
     except Exception:
@@ -870,7 +879,9 @@ def cited_by_online(job_id: str, fresh: bool = False):
 def job_in_library(job_id: str):
     key = _job(job_id).key
     saved = library.has(key)
-    return {"saved": saved, "key": key if saved else None, "reading": bool(saved and library.info(key).get("reading"))}
+    path = library.info(key).get("pdf") if saved else None
+    return {"saved": saved, "key": key if saved else None, "reading": bool(saved and library.info(key).get("reading")),
+            "folder": path.rsplit("/", 1)[0] if path and "/" in path else ""}
 
 
 @app.post("/api/jobs/{job_id}/library")
@@ -984,6 +995,11 @@ def get_library():
             i = library.info(key)
             _start(i.get("file") or i.get("title") or "paper.pdf", data, save=True, source=i.get("source"), touch=False)
     return lst
+
+
+@app.get("/api/library-search")
+def get_library_search(q: str = ""):
+    return library.search(q[:300])
 
 
 @app.get("/api/library/{key}/details")

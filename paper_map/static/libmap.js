@@ -40,17 +40,18 @@ function setupMap() {
     const editing = document.activeElement;
     if (editing?.matches?.(".fmap-rename") && !e.target.closest?.(".fmap-rename")) editing.blur();
     const stage = e.target.closest?.(".map-stage");
-    if (!stage || e.button !== 0 || e.target.closest(".map-zoom, .fmap-acts, .fmap-act, .fmap-rename")) return;
+    if (!stage || e.button !== 0 || e.target.closest(".map-zoom, .map-search, .fmap-acts, .fmap-act, .fmap-rename")) return;
     const card = e.target.closest(".map-card");
     MAP.dragging = true;
     // Map: a folder's top bar moves the folder, its bottom-right corner resizes it (a folder under others
     // is moved by the tag with its name); dragging anywhere else, its title too, pans the map
     let grip = LIB.view === "map" && box.classList.contains("fmap-edit") && e.target.closest(".fmap-rs, .fmap-under-tag, .fmap-bar");
-    // where the resize corners of a folder and of its sub-folder overlap, the innermost one is taken
-    if (grip?.classList.contains("fmap-rs")) {
+    // a resize corner is taken wherever it is under the pointer, even when another folder lies on top of it;
+    // where several are, the innermost one (a sub-folder's before its folder's), then the topmost
+    if (LIB.view === "map" && box.classList.contains("fmap-edit")) {
       const depth = (el) => { let n = 0; for (let f = el.closest(".fmap-folder"); f; f = f.parentElement?.closest(".fmap-folder")) n++; return n; };
       const corners = document.elementsFromPoint(e.clientX, e.clientY).filter((el) => el.classList.contains("fmap-rs"));
-      grip = corners.reduce((best, el) => (depth(el) > depth(best) ? el : best), grip);
+      if (corners.length) grip = corners.reduce((best, el) => (depth(el) > depth(best) ? el : best));
     }
     const folder = grip && (grip.closest(".fmap-folder") || box.querySelector(`.fmap-folder[data-folder="${CSS.escape(grip.dataset.folder)}"]`));
     if (folder) {

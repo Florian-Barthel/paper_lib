@@ -39,10 +39,11 @@ async function startUpload(file) {
 
 async function startFromUrl(url) {
   showEmptyError("");
+  const folder = addFolder();                       // the list view: into the folder that is open
   toast(`Downloading ${url}…`);
   try {
     const r = await fetch("/api/jobs/url", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, folder }),
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || r.statusText);
@@ -52,7 +53,7 @@ async function startFromUrl(url) {
     showEmptyError(e.message);
     return;
   }
-  toast("Added to the library.", 2500);
+  toast(`Added to ${addedTo(folder)}.`, 2500);
   libraryChanged();
   afterAdding();
 }
@@ -79,12 +80,13 @@ function extractLinks(text) {
 
 async function addLinks(links) {
   showEmptyError("");
+  const folder = addFolder();                       // the list view: into the folder that is open
   const failed = [];
   let added = 0, known = 0, done = 0, next = 0;
   const one = async (link) => {
     try {
       const r = await fetch("/api/jobs/url", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: link }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: link, folder }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail || r.statusText);
@@ -98,7 +100,7 @@ async function addLinks(links) {
   toast(`Adding papers… 0 of ${links.length} links`);
   await Promise.all([0, 1, 2].map(async () => { while (next < links.length) await one(links[next++]); }));
   if (added || known) {
-    const parts = [added ? `${added} paper${added === 1 ? "" : "s"} added to the library` : "",
+    const parts = [added ? `${added} paper${added === 1 ? "" : "s"} added to ${addedTo(folder)}` : "",
       !known ? "" : added ? `${known} ${known === 1 ? "was" : "were"} in it already`
         : known === 1 ? "that paper was in your library already" : `${known === 2 ? "both" : "all " + known} papers were in your library already`,
       failed.length ? `${failed.length} link${failed.length === 1 ? " was" : "s were"} not a paper` : ""].filter(Boolean);
@@ -458,7 +460,7 @@ function openPanel(idx, keepScroll = false) {
       ${d.citation_count != null ? `<span class="p-cites">${Number(d.citation_count).toLocaleString("en-US")} citations</span>` : ""}
     </div>
     ${d.venue_full && d.venue_full !== d.venue ? `<div class="p-venue">${esc(d.venue_full)}</div>` : ""}
-    <div class="p-links"><button class="p-read" data-read="${idx}" title="Open this paper in the reader, with its own citations">Read this paper</button><button class="p-save" data-save="${idx}" title="Save this paper to your library (without opening it)">+ Add to library</button><button class="p-reading" data-reading="${idx}"></button>${Object.entries(d.links || {}).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join("")}</div>
+    <div class="p-links"><button class="p-read" data-read="${idx}" title="Open this paper in the reader, with its own citations">Read this paper</button><button class="p-save" data-save="${idx}" title="Save this paper to your library (without opening it)">+ Add to library</button><button class="p-save p-save-in" data-save-in="${idx}" hidden></button><button class="p-reading" data-reading="${idx}"></button>${Object.entries(d.links || {}).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join("")}</div>
     <div id="p-folder"></div>
     <div class="p-h">Notes on this paper</div>
     <div id="p-general"></div>
@@ -469,6 +471,7 @@ function openPanel(idx, keepScroll = false) {
   $("#panel-body").querySelectorAll(".where").forEach((w) => w.onclick = () => focusSection(w.dataset.sec, idx));
   $("#panel-body").querySelectorAll("[data-read]").forEach((b) => b.onclick = () => openPaper(+b.dataset.read));
   $("#panel-body").querySelectorAll("[data-save]").forEach((b) => { b.onclick = () => saveCited(+b.dataset.save, b); checkCitedSaved(idx, b); });
+  showSaveIn(idx);
   $("#panel-body").querySelectorAll("[data-reading]").forEach((b) => { paintReading(b, false); b.onclick = () => toggleCitedReading(+b.dataset.reading, b); checkCitedReading(idx, b); });
   loadAbstract(idx);
   showCitedFolder(idx);
@@ -484,6 +487,7 @@ function openPanel(idx, keepScroll = false) {
 // ---- saving papers to the library: a cited paper from its side panel, or the paper that is open
 // (e.g. one opened with "Read this paper")
 function markSaved(btn) {
+  btn.closest(".p-links")?.querySelector(".p-save-in")?.remove();
   btn.textContent = "✓ In library";
   btn.disabled = true;
   btn.classList.add("saved");
@@ -541,20 +545,42 @@ async function checkCitedSaved(idx, btn) {
   } catch { /* stays a button */ }
 }
 
-async function saveCited(idx, btn) {
-  const r = state.refs.get(idx);
-  btn.disabled = true;
-  btn.textContent = "Adding…";
+// "+ Add to “Folder”" next to it: the same, into the folder the open paper is in (shown when it is in one)
+async function showSaveIn(idx) {
+  const job = state.jobId, b = $("#panel-body")?.querySelector(`[data-save-in="${idx}"]`);
+  if (!b) return;
   try {
-    const res = await fetch(`/api/jobs/${state.jobId}/refs/${idx}/library`, { method: "POST" });
+    const d = await (await fetch(`/api/jobs/${job}/library`)).json();
+    if (!d.saved || !d.folder || job !== state.jobId || !b.isConnected || state.selected !== idx) return;
+    if (b.closest(".p-links").querySelector("[data-save].saved")) return;
+    const name = d.folder.split("/").pop();
+    b.dataset.folder = d.folder;
+    b.dataset.label = `+ Add to “${name}”`;
+    b.textContent = b.dataset.label;
+    b.title = `Save this paper to your library, into the folder “${d.folder.split("/").join(" / ")}” (where the open paper is)`;
+    b.hidden = false;
+    b.onclick = () => saveCited(idx, b.closest(".p-links").querySelector("[data-save]"), d.folder);
+  } catch { /* stays hidden */ }
+}
+
+async function saveCited(idx, btn, folder = "") {
+  const r = state.refs.get(idx);
+  const more = btn.closest(".p-links")?.querySelector(".p-save-in");
+  const shown = folder && more ? more : btn;
+  btn.disabled = true;
+  if (more) more.disabled = true;
+  shown.textContent = "Adding…";
+  try {
+    const res = await fetch(`/api/jobs/${state.jobId}/refs/${idx}/library${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST" });
     const d = await res.json();
     if (!res.ok) throw new Error(d.detail || res.statusText);
     markSaved(btn);
     showCitedFolder(idx);
-    toast(d.new ? `“${r.display.title}” added to the library.` : "Already in the library.", 2500);
+    toast(d.new ? `“${r.display.title}” added to ${folder ? `the folder “${folder.split("/").pop()}”` : "the library"}.` : "Already in the library.", 2500);
   } catch (e) {
     btn.disabled = false;
     btn.textContent = "+ Add to library";
+    if (more) { more.disabled = false; more.textContent = more.dataset.label || ""; }
     toast(e.message, 4000);
   }
 }
@@ -675,7 +701,7 @@ function setupControls() {
   // floating panels. Checked before the click is handled, as handling may redraw what was clicked.
   document.addEventListener("click", (e) => {
     if (!$("#panel").classList.contains("open")) return;
-    if (e.target.closest("#panel, #reader, .card, .lib-paper, .map-stage, #btn-cited-by, #general-panel, #note-palette, #zoom-ui, #toast, #tooltip")) return;
+    if (e.target.closest("#panel, #reader, .card, .fl-row, .map-stage, #btn-cited-by, #general-panel, #note-palette, #zoom-ui, #toast, #tooltip")) return;
     if (!e.target.isConnected) return;
     closePanel();
   }, true);
@@ -707,7 +733,7 @@ function setupControls() {
     if (!hasFiles(e)) return;
     e.preventDefault(); depth = 0; dz.hidden = true;
     clearSuppDrop();
-    const row = LIB.page === "library" && e.target.closest?.(".lib-paper:not(.lib-stack)");
+    const row = LIB.page === "library" && e.target.closest?.(".fl-paper, .map-card:not([data-keys])");
     if (row) attachSupp(row.dataset.key, [...e.dataTransfer.files]);        // onto a paper: its supplement
     else addToLibrary([...e.dataTransfer.files]).then((ok) => ok && afterAdding());   // added, not opened
   });
