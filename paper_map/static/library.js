@@ -4,11 +4,12 @@
 
 const LIB = {
   data: null, page: null,
-  // how the papers are shown: a list or a grid, with large, medium or small cards (kept in the browser)
-  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return ["grid", "map", "connections"].includes(v) ? v : "list"; } catch { return "list"; } })(),
-  size: (() => { try { const v = localStorage.getItem("paper-map-lib-size"); return v === "s" ? "s" : "l"; } catch { return "l"; } })(),
-  // the conference tags on the cards (CVPR'24): shown or not
-  venues: (() => { try { return localStorage.getItem("paper-map-lib-venues") !== "off"; } catch { return true; } })(),
+  // how the papers are shown: a grid or the Map (kept in the browser); the cards have one size
+  view: (() => { try { return localStorage.getItem("paper-map-lib-view") === "grid" ? "grid" : "map"; } catch { return "map"; } })(),
+  size: "s",
+  // the conference tags on the cards (CVPR'24): shown or not. Kept in the library (so another computer
+  // has it too), off until switched on; taken from the library when it is first read
+  venues: false,
   // Map: each folder's papers as a grid of image cells instead of cards
   tiles: (() => { try { return localStorage.getItem("paper-map-lib-tiles") === "on"; } catch { return false; } })(),
   // stacks shown opened (all their papers) instead of as one card
@@ -69,20 +70,18 @@ function authorLine(list) {
   return list.length > 5 ? list.slice(0, 4).join(", ") + " et al." : list.join(", ");
 }
 
-// the two views drawn on a plane you can pan and zoom
-function isCanvasView() { return LIB.view === "map" || LIB.view === "connections"; }
+// the view drawn on a plane you can pan and zoom
+function isCanvasView() { return LIB.view === "map"; }
 
 function applyLibView() {
   const box = $("#lib-body");
   box.classList.toggle("grid", LIB.view === "grid");
-  box.classList.toggle("list", LIB.view === "list");
   box.classList.toggle("map", isCanvasView());
-  box.closest(".lib-wrap")?.classList.toggle("wide", LIB.view !== "list");     // the grid uses the whole window
+  box.closest(".lib-wrap")?.classList.add("wide");          // both views use the whole window
   if (LIB.view !== "grid") box.querySelectorAll(".lib-list").forEach((l) => { l.style.gridTemplateColumns = ""; });
   requestAnimationFrame(balanceRegions);
   ["l", "s"].forEach((z) => box.classList.toggle("size-" + z, LIB.size === z));
   $("#lib-view").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === LIB.view));
-  $("#lib-size").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === LIB.size));
   if (typeof paintReadingFilter === "function") paintReadingFilter();
   paintFoldAll();
   paintTiles();
@@ -270,6 +269,13 @@ async function renderLibrary() {
   if (busy()) { later(); return; }
   LIB.data = data;
   const { papers, folders, root } = LIB.data;
+  // the conference tags as the library keeps them (read once per library, so a read that was on its way
+  // while the switch was used does not switch it back)
+  if (LIB.venuesRoot !== root) {
+    if (LIB.venuesRoot !== undefined || !LIB.venuesSet) LIB.venues = !!data.venues;
+    LIB.venuesRoot = root;
+    paintVenues();
+  }
   applyLibView();
   // venue and authors of papers saved before they were kept are being found: show them when ready
   clearTimeout(LIB.pendingTimer);
@@ -278,7 +284,6 @@ async function renderLibrary() {
   } else if (!LIB.data.pending) LIB.pendingTries = 0;
   $("#lib-count").textContent = papers.length === 1 ? "1 paper" : `${papers.length} papers`;
   $("#lib-root").textContent = root;
-  if (LIB.view === "connections" && papers.length) { renderMap(); return; }
   if (LIB.view === "map" && papers.length) { renderFolderMap(); return; }
   if (!papers.length && !folders.length) {
     box.innerHTML = `<p class="lib-empty">No papers yet. Add one with <b>Add paper</b> (a PDF, an arXiv ID or a link) or drop PDFs here; every paper you open is saved here automatically.</p>`;
@@ -774,8 +779,11 @@ function setupLibrary() {
   paintVenues();
   $("#lib-venues").addEventListener("click", () => {
     LIB.venues = !LIB.venues;
-    try { localStorage.setItem("paper-map-lib-venues", LIB.venues ? "on" : "off"); } catch { /* private */ }
+    LIB.venuesSet = true;
     paintVenues();
+    fetch("/api/library-prefs", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ show_venues: LIB.venues }) })
+      .then((r) => { if (!r.ok) throw new Error(); })
+      .catch(() => toast("Could not save the Conferences setting in the library folder.", 4000));
   });
   paintGroupsButton();
   $("#lib-groups").addEventListener("click", (e) => { e.stopPropagation(); toggleGroupsMenu(); });
@@ -793,13 +801,11 @@ function setupLibrary() {
     LIB[key] = b.dataset.v;
     try { localStorage.setItem(store, b.dataset.v); } catch { /* private */ }
     applyLibView();
-    // the map is drawn differently from the list and grid; card sizes change its layout too
-    const canvas = (v) => v === "map" || v === "connections";
-    if ((key === "view" && (canvas(was) || canvas(b.dataset.v)) && was !== b.dataset.v) || (key === "size" && canvas(LIB.view))) renderLibrary();
+    // the Map is drawn differently from the grid
+    if (key === "view" && was !== b.dataset.v) renderLibrary();
   });
   seg("#lib-view", "view", "paper-map-lib-view");
   setupMap();
-  seg("#lib-size", "size", "paper-map-lib-size");
   $("#btn-library").onclick = () => goPage("library");
   $("#btn-to-paper").onclick = () => goPage(null);
   $("#btn-settings").onclick = () => goPage(LIB.page === "settings" && state.jobId ? null : "settings");
@@ -1225,14 +1231,12 @@ function groupTree() {
 function paintGroupsButton() {
   const b = $("#lib-groups");
   if (!b) return;
-  b.hidden = LIB.view === "connections";
   const tree = groupTree(), tops = tree.filter((g) => !g.depth);
   const hiddenN = tree.filter((g) => LIB.hidden.has(g.id)).length;        // the ones hidden themselves
   const shownTops = tops.filter((g) => !LIB.hidden.has(g.id)).length;
   b.classList.toggle("on", hiddenN > 0);
   b.innerHTML = `${EYE_SVG.on}<span>Visible groups</span>${hiddenN ? `<span class="lib-groups-n">${shownTops}/${tops.length}</span>` : ""}`;
   b.title = hiddenN ? `${hiddenN} folder${hiddenN === 1 ? " is" : "s are"} hidden: choose which folders are shown` : "Choose which folders are shown";
-  if (b.hidden) closeGroupsMenu();
 }
 
 // list and grid: the boxes of hidden folders are left out (no redraw needed)

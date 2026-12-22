@@ -793,8 +793,8 @@ def save_review(key: str, data: dict) -> None:
 
 
 # ---------------------------------------------------------------------------- library-wide settings
-# Note colours and their category names belong to the library (so they come along to another computer),
-# kept in .paper-map/settings.json.
+# Note colours and their category names, and whether the cards show the conference tags, belong to the
+# library (so they come along to another computer), kept in .paper-map/settings.json.
 
 def prefs() -> dict:
     return _read(root() / DATA / "settings.json", {})
@@ -804,6 +804,8 @@ def save_prefs(changes: dict) -> dict:
     with _lock:
         d = prefs()
         d.update({k: v for k, v in changes.items() if k in ("note_categories", "note_colors")})
+        if "show_venues" in changes:
+            d["show_venues"] = bool(changes["show_venues"])
         _write(root() / DATA / "settings.json", d)
         return d
 
@@ -1086,7 +1088,8 @@ def listing() -> dict:
         _filler = threading.Thread(target=_fill_missing, args=(missing, preprints), daemon=True)
         _filler.start()
     return {"root": str(root()), "folders": folders(papers), "papers": papers, "pending": bool(missing),
-            "stacks": stack_names(), "colors": folder_colours(), **_layout_fields()}
+            "stacks": stack_names(), "colors": folder_colours(), "venues": bool(prefs().get("show_venues", False)),
+            **_layout_fields()}
 
 
 # ---------------------------------------------------------------------------- the Map's layout

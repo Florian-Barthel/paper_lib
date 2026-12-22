@@ -12,7 +12,7 @@
 
 const FMAP = {
   bounds: null,
-  G: 32,              // the room around a card in its cell: the space between two cards
+  G: 16,              // the room around a card in its cell: the space between two cards
   tileLine: 2,        // Tiles: the line between cells
   tileFont: [12, 22], // Tiles: the caption's font size, smallest and largest (13 % of the cell's height between)
   tileAspect: 2,      // Tiles: the usual teaser shape (width / height; the median of the library), for the columns
@@ -30,9 +30,9 @@ const FMAP = {
 // library), so the images fill it; the title below. (Connections keeps its own, narrower cards.)
 const FMAP_CARD = { l: { w: 230, h: 150 }, s: { w: 170, h: 116 } };
 const fmapPitch = (card) => ({ w: card.w + FMAP.G, h: card.h + FMAP.G });
-// a folder's edge, in from the edge of its cells: two folders side by side are 8 px apart, and a
-// sub-folder's edge lies inside its folder's
-const fmapInset = (depth) => Math.min(4 + 6 * depth, 14);
+// a folder's edge, in from the edge of its cells: two folders side by side are 4 px apart, a
+// sub-folder's edge lies inside its folder's, and every edge stays outside the cards (G / 2 in)
+const fmapInset = (depth) => Math.min(2 + 2 * depth, FMAP.G / 2 - 3);
 const fmapHit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 // a folder's own cards: the cells inside it (x from 0 to w - 1, y from 0 down, below its title) that
