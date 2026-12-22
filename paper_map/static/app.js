@@ -638,6 +638,7 @@ function highlighter(r) {
 function closePanel() {
   state.selected = null;
   if (LIB.previewKey) { LIB.previewKey = null; LIB.previewClosedAt = performance.now(); markPreviewed(); }
+  if (typeof LIB !== "undefined") LIB.previewStack = null;
   document.querySelectorAll(".card.selected").forEach((c) => c.classList.remove("selected"));
   $("#panel").classList.remove("open", "cited-by");
   $("#panel").setAttribute("aria-hidden", "true");
@@ -706,7 +707,7 @@ function setupControls() {
     if (!hasFiles(e)) return;
     e.preventDefault(); depth = 0; dz.hidden = true;
     clearSuppDrop();
-    const row = LIB.page === "library" && e.target.closest?.(".lib-paper");
+    const row = LIB.page === "library" && e.target.closest?.(".lib-paper:not(.lib-stack)");
     if (row) attachSupp(row.dataset.key, [...e.dataTransfer.files]);        // onto a paper: its supplement
     else addToLibrary([...e.dataTransfer.files]).then((ok) => ok && afterAdding());   // added, not opened
   });

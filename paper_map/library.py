@@ -1020,43 +1020,159 @@ _filler: threading.Thread | None = None
 
 # ---------------------------------------------------------------------------- listing
 
+def _parallel(fn, items) -> list:
+    """fn over items on a few threads, results in the order of items. In a cloud folder (OneDrive,
+    iCloud Drive) a file kept only online is downloaded when it is first read, which takes a moment;
+    one file after another, a large library took minutes to list."""
+    from concurrent.futures import ThreadPoolExecutor
+    items = list(items)
+    if len(items) < 2:
+        return [fn(x) for x in items]
+    with ThreadPoolExecutor(max_workers=min(32, len(items))) as ex:
+        return list(ex.map(fn, items))
+
+
+def _paper_infos(base: Path) -> tuple[list[Path], list[dict | None]]:
+    """Each paper folder with its paper.json (None where there is none)."""
+    dirs = list(base.iterdir())
+    return dirs, _parallel(lambda d: _read(d / "paper.json", {}) if (d / "paper.json").exists() else None, dirs)
+
+
+def _entry(r: Path, d: Path, i: dict | None) -> dict | None:
+    """One paper of the listing, or None when its PDF is not in the library folder."""
+    i = i or {}
+    rel = i.get("pdf")
+    if not rel or not (r / rel).exists():
+        return None
+    n = [x for x in _read(d / "notes.json", []) if isinstance(x, dict) and (x.get("text") or "").strip()]
+    g = general(d.name)
+    rv = _read(d / "review.json", {}).get("fields", {})
+    folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
+    return {
+        "key": d.name, "title": i.get("title") or d.name, "file": i.get("file"), "source": i.get("source"),
+        "path": rel, "folder": folder, "added": i.get("added"), "opened": i.get("opened"),
+        "modified": i.get("modified"), "pages": i.get("pages"),
+        "teaser": (d / "teaser.jpg").exists(), "notes": len(n), "general": len(g),
+        "supp": i.get("supp") if i.get("supp_file") and (r / i["supp_file"]).exists() else None,
+        "review": sum(1 for v in rv.values() if str(v).strip()),
+        "authors": i.get("authors") or [], "venue": i.get("venue"), "year": i.get("year"),
+        "arxiv": i.get("arxiv"), "reading": i.get("reading"),
+        "meta": i.get("meta_v") == META_V,
+        "cached": (d / "cache.json").exists(),
+        "stack": i.get("stack"),
+    }
+
+
 def listing() -> dict:
     papers = []
-    base = root() / DATA / "papers"
+    known: dict[str, dict] = {}            # each paper's paper.json, read once
+    r = root()
+    base = r / DATA / "papers"
     if base.exists():
-        if any((d / "paper.json").exists() and not (root() / (_read(d / "paper.json", {}).get("pdf") or "-")).exists()
-               for d in base.iterdir()):
+        dirs, infos = _paper_infos(base)
+        if any(i is not None and not (r / (i.get("pdf") or "-")).exists() for i in infos):
             _relocate()
-        for d in base.iterdir():
-            i = _read(d / "paper.json", {})
-            rel = i.get("pdf")
-            if not rel or not (root() / rel).exists():
-                continue
-            n = [x for x in _read(d / "notes.json", []) if isinstance(x, dict) and (x.get("text") or "").strip()]
-            g = general(d.name)
-            r = _read(d / "review.json", {}).get("fields", {})
-            folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
-            papers.append({
-                "key": d.name, "title": i.get("title") or d.name, "file": i.get("file"), "source": i.get("source"),
-                "path": rel, "folder": folder, "added": i.get("added"), "opened": i.get("opened"),
-                "modified": i.get("modified"), "pages": i.get("pages"),
-                "teaser": (d / "teaser.jpg").exists(), "notes": len(n), "general": len(g),
-                "supp": i.get("supp") if i.get("supp_file") and (root() / i["supp_file"]).exists() else None,
-                "review": sum(1 for v in r.values() if str(v).strip()),
-                "authors": i.get("authors") or [], "venue": i.get("venue"), "year": i.get("year"),
-                "arxiv": i.get("arxiv"), "reading": i.get("reading"),
-                "meta": i.get("meta_v") == META_V,
-                "cached": (d / "cache.json").exists(),
-            })
+            dirs, infos = _paper_infos(base)
+        known = {d.name: i or {} for d, i in zip(dirs, infos)}
+        papers = [p for p in _parallel(lambda a: _entry(r, *a), zip(dirs, infos)) if p]
     # papers saved before venue and authors were kept (or whose lookup is still running): in the background
     global _filler
     missing = [p["key"] for p in papers if not p["meta"] and not str(p["title"]).lower().endswith(".pdf")]
     preprints = [p["key"] for p in papers if p["meta"] and p["venue"] in (None, "arXiv")
-                 and time.time() - (info(p["key"]).get("note_checked") or 0) > resolver.NOTE_RECHECK]
+                 and time.time() - (known.get(p["key"], {}).get("note_checked") or 0) > resolver.NOTE_RECHECK]
     if (missing or preprints) and not (_filler and _filler.is_alive()):
         _filler = threading.Thread(target=_fill_missing, args=(missing, preprints), daemon=True)
         _filler.start()
-    return {"root": str(root()), "folders": folders(papers), "papers": papers, "pending": bool(missing)}
+    return {"root": str(root()), "folders": folders(papers), "papers": papers, "pending": bool(missing),
+            "stacks": stack_names()}
+
+
+# ---------------------------------------------------------------------------- stacks
+# Papers that belong together (DINO, DINOv2, ...) can be stacked: the library shows them as one card.
+# Which stack a paper is in is kept in its paper.json ("stack": id), so it moves, syncs and goes to the
+# trash with the paper; the names given to stacks are kept in .paper-map/stacks.json.
+
+STACK_ID = re.compile(r"[0-9a-f]{6,32}")
+
+
+def stack_names() -> dict:
+    d = _read(root() / DATA / "stacks.json", {})
+    return {k: str(v) for k, v in d.items() if isinstance(v, str)} if isinstance(d, dict) else {}
+
+
+def _stack_members(sid: str) -> list[str]:
+    base = root() / DATA / "papers"
+    if not base.exists():
+        return []
+    dirs, infos = _paper_infos(base)
+    return [d.name for d, i in zip(dirs, infos) if i and i.get("stack") == sid]
+
+
+def _put_in_stack(key: str, sid: str | None) -> str | None:
+    """Set a paper's stack (None: in no stack); returns the stack it was in."""
+    with _lock:
+        d = info(key)
+        old = d.get("stack")
+        if sid:
+            d["stack"] = sid
+        else:
+            d.pop("stack", None)
+        if d.get("stack") != old:
+            _save_info(key, d)
+    return old
+
+
+def _tidy_stack(sid: str) -> None:
+    """A stack with one paper left is no stack: that paper is on its own again, and the name goes."""
+    left = _stack_members(sid)
+    if len(left) > 1:
+        return
+    for k in left:
+        _put_in_stack(k, None)
+    with _lock:
+        names = stack_names()
+        if names.pop(sid, None) is not None:
+            _write(root() / DATA / "stacks.json", names)
+
+
+def set_stack(key: str, sid: str | None) -> None:
+    if sid and not STACK_ID.fullmatch(sid):
+        raise ValueError("Not a stack.")
+    old = _put_in_stack(key, sid)
+    if old and old != sid:
+        _tidy_stack(old)
+
+
+def make_stack(keys: list[str], into: str | None = None) -> str:
+    """Stack papers together: into an existing stack, or a new one. Returns the stack's id."""
+    if into and not STACK_ID.fullmatch(into):
+        raise ValueError("Not a stack.")
+    sid = into or uuid.uuid4().hex[:12]
+    for k in keys:
+        set_stack(k, sid)
+    return sid
+
+
+def rename_stack(sid: str, name: str) -> None:
+    """Name a stack; an empty name goes back to the default (the newest paper's title)."""
+    if not STACK_ID.fullmatch(sid):
+        raise ValueError("Not a stack.")
+    name = " ".join(name.split())[:200]
+    with _lock:
+        names = stack_names()
+        if name:
+            names[sid] = name
+        else:
+            names.pop(sid, None)
+        _write(root() / DATA / "stacks.json", names)
+
+
+def unstack(sid: str) -> None:
+    if not STACK_ID.fullmatch(sid):
+        raise ValueError("Not a stack.")
+    for k in _stack_members(sid):
+        _put_in_stack(k, None)
+    _tidy_stack(sid)
 
 
 # ---------------------------------------------------------------------------- citation map

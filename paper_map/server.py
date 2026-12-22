@@ -1062,6 +1062,8 @@ def patch_library_paper(key: str, body: dict):
             library.update(key, title=str(body["title"])[:300])
         if "reading" in body:
             library.set_reading(key, bool(body["reading"]))
+        if "stack" in body:
+            library.set_stack(key, str(body["stack"]) if body["stack"] else None)
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True, "path": library.info(key).get("pdf")}
@@ -1070,6 +1072,37 @@ def patch_library_paper(key: str, body: dict):
 @app.delete("/api/library/{key}")
 def delete_library_paper(key: str):
     library.remove(_lib_key(key))
+    return {"ok": True}
+
+
+# A stack: papers that belong together (DINO, DINOv2), shown in the library as one card.
+@app.post("/api/library-stacks")
+def create_stack(body: dict):
+    keys = [_lib_key(str(k)) for k in body.get("keys") or []]
+    if len(keys) < 1:
+        raise HTTPException(400, "Nothing to stack.")
+    try:
+        return {"id": library.make_stack(keys, str(body["into"]) if body.get("into") else None)}
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.patch("/api/library-stacks/{sid}")
+def rename_stack(sid: str, body: dict):
+    try:
+        library.rename_stack(sid, str(body.get("name") or ""))
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.delete("/api/library-stacks/{sid}")
+def delete_stack(sid: str):
+    """Unstack: the papers are shown on their own again (nothing is deleted)."""
+    try:
+        library.unstack(sid)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
     return {"ok": True}
 
 

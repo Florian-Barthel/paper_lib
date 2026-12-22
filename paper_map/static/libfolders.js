@@ -182,7 +182,7 @@ function fmapSize(node, scope, mem, card) {
   const sub = node.depth > 0;
   const head = sub ? FMAP.subHead : FMAP.head, pad = FMAP.pad;
   const prev = mem[scope]?.[node.id]?.c;
-  const n = node.papers.length;
+  const n = node.cards.length;               // a stack is one card
   if (!node.subs.length) {
     node.opts = fmapColumnChoices(n, prev, 2 * pad, head + pad, card).map((c) => {
       const b = n ? fmapCards(n, c, card) : { w: card.w, h: 40 };
@@ -257,10 +257,16 @@ function fmapFill(node) {
   }
 }
 
+// a card of the Map: a paper, or a stack (p.stackId: the newest paper's teaser, the stack's name, the number of papers)
+const fmapStackAttrs = (p) => (p.stackId ? ` stack" data-stack="${esc(p.stackId)}` : "");
+const fmapTitle = (p) => (p.stackId ? stackName(p.stackId, p.stackPapers) : p.title);
+const fmapBadge = (p) => (p.stackId ? `<span class="lib-stack-n">${STACK_SVG}${p.stackPapers.length}</span>` : "");
+const fmapTip = (p) => esc(p.stackId ? `${fmapTitle(p)}: a stack of ${p.stackPapers.length} papers\n${p.stackPapers.map((x) => x.title).join("\n")}` : p.title);
 function fmapCardHtml(p, x, y, card) {
-  return `<div class="map-card" data-key="${esc(p.key)}" style="transform:translate(${x}px,${y}px);width:${card.w}px;height:${card.h}px" title="${esc(p.title)}">
-      <div class="map-teaser">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : ""}</div>
-      <div class="lib-title">${venueTag(p)}${cardYear(p)}<span class="lib-t">${esc(shortTitle(p.title))}</span></div>
+  const named = p.stackId && LIB.data?.stacks?.[p.stackId];
+  return `<div class="map-card${fmapStackAttrs(p)}" data-key="${esc(p.key)}" style="transform:translate(${x}px,${y}px);width:${card.w}px;height:${card.h}px" title="${fmapTip(p)}">
+      <div class="map-teaser">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}</div>
+      <div class="lib-title">${named ? "" : venueTag(p) + cardYear(p)}<span class="lib-t">${esc(shortTitle(fmapTitle(p)))}</span></div>
     </div>`;
 }
 
@@ -269,9 +275,10 @@ function fmapCardHtml(p, x, y, card) {
 // the same places and sizes as with cards.
 // a cell: the image above, the caption below (the year as two digits, then the title, centred)
 function fmapTileCellHtml(p, x, y, w, h, font, capH) {
-  return `<div class="map-card tile${p.teaser ? "" : " no-img"}" data-key="${esc(p.key)}" style="transform:translate(${x}px,${y}px);width:${w}px;height:${h}px" title="${esc(p.title)}">
-      <div class="tile-img">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : ""}</div>
-      <div class="lib-title" style="font-size:${font.toFixed(1)}px;height:${capH.toFixed(1)}px">${venueTag(p)}${cardYear(p)}<span class="lib-t">${esc(shortTitle(p.title))}</span></div>
+  const named = p.stackId && LIB.data?.stacks?.[p.stackId];
+  return `<div class="map-card tile${p.teaser ? "" : " no-img"}${fmapStackAttrs(p)}" data-key="${esc(p.key)}" style="transform:translate(${x}px,${y}px);width:${w}px;height:${h}px" title="${fmapTip(p)}">
+      <div class="tile-img">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}</div>
+      <div class="lib-title" style="font-size:${font.toFixed(1)}px;height:${capH.toFixed(1)}px">${named ? "" : venueTag(p) + cardYear(p)}<span class="lib-t">${esc(shortTitle(fmapTitle(p)))}</span></div>
     </div>`;
 }
 
@@ -309,10 +316,10 @@ function fmapFolderHtml(node, x, y, tint, card) {
   const c = node.subs.length ? node.ownC : node.c;
   const head = node.depth ? FMAP.subHead : FMAP.head;
   const ownRect = node.subs.length && node.inside.at.get("_own");
-  const cards = !node.papers.length ? ""
-    : LIB.tiles ? (ownRect ? fmapTilesHtml(node.papers, FMAP.pad + ownRect.x, head + ownRect.y, ownRect.w, ownRect.h)
-      : fmapTilesHtml(node.papers, FMAP.tileInset, head, node.w - 2 * FMAP.tileInset, node.h - head - FMAP.tileInset))
-    : node.cardsAt ? node.papers.map((p, i) => fmapCardHtml(p,
+  const cards = !node.cards.length ? ""
+    : LIB.tiles ? (ownRect ? fmapTilesHtml(node.cards, FMAP.pad + ownRect.x, head + ownRect.y, ownRect.w, ownRect.h)
+      : fmapTilesHtml(node.cards, FMAP.tileInset, head, node.w - 2 * FMAP.tileInset, node.h - head - FMAP.tileInset))
+    : node.cardsAt ? node.cards.map((p, i) => fmapCardHtml(p,
       node.cardsAt.x + (i % c) * (card.w + FMAP.gap), node.cardsAt.y + Math.floor(i / c) * (card.h + FMAP.gap), card)).join("") : "";
   const subs = node.subs.map((s) => {
     const at = node.inside.at.get(s.id);
@@ -354,7 +361,11 @@ function renderFolderMap() {
   for (const f of folders) nodes.set(f.id, { id: f.id, name: f.name, label: f.id.split("/").join(" / "), parent: f.parent || "", papers: [], subs: [] });
   nodes.set("", { id: "", name: "Unsorted", label: "Unsorted", parent: null, papers: [], subs: [] });
   for (const p of papers) nodes.get(folderOf(p)).papers.push(p);
-  for (const n of nodes.values()) n.papers.sort(byDate);
+  for (const n of nodes.values()) {
+    n.papers.sort(byDate);
+    // the cards: a stack's papers are one card (the newest on top)
+    n.cards = stackItems(n.papers).map((it) => (it.stack ? { ...it.papers[0], stackId: it.stack, stackPapers: it.papers } : it.paper));
+  }
   // hidden folders (Visible groups) are left out, with what is in them
   const tops = [];
   for (const n of nodes.values()) {
@@ -393,7 +404,7 @@ function renderFolderMap() {
   MAP.view = MAP.views.map || null;
   box.innerHTML = `<div class="map-stage fmap">
       <div class="map-world">${html}</div>
-      <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hiding.length ? ` (${hiding.length} hidden)` : ""} · drag to pan, wheel to zoom · drag the selected paper onto a folder to move it there · the folders keep their places; ↻ arranges them anew</div>
+      <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hiding.length ? ` (${hiding.length} hidden)` : ""} · drag to pan, wheel to zoom · drag the selected paper onto a folder to move it there, or hold it over another paper to stack them · the folders keep their places; ↻ arranges them anew</div>
       <div class="map-zoom"><button data-z="in" title="Zoom in">+</button><button data-z="fit" title="Show all">⤢</button><button data-z="out" title="Zoom out">−</button><button data-z="pack" title="Arrange the folders anew, packed as tightly as possible">↻</button></div>
     </div>`;
   fitMapTitles();
@@ -484,6 +495,12 @@ function packBest(entries, W, gap) {
 function fmapFolderAt(x, y) {
   return document.elementsFromPoint(x, y).find((el) => el.matches?.("#lib-body .fmap-folder")) || null;
 }
+// held this long over another card, the carried paper is stacked with it when released (before that,
+// and anywhere else, the folder under the pointer is the target, as usual)
+const FMAP_STACK_HOLD = 600;
+function fmapCardAt(x, y, except) {
+  return document.elementsFromPoint(x, y).find((el) => el !== except && el.matches?.("#lib-body .map-card")) || null;
+}
 
 function fmapCarryMove(d, e) {
   if (!d.ghost) {
@@ -498,7 +515,23 @@ function fmapCarryMove(d, e) {
   }
   d.ghost.style.left = e.clientX - d.dx + "px";
   d.ghost.style.top = e.clientY - d.dy + "px";
-  const f = fmapFolderAt(e.clientX, e.clientY);
+  const over = fmapCardAt(e.clientX, e.clientY, d.card);
+  if (over !== d.over) {                         // another card (or none): the hold starts again
+    clearTimeout(d.holdTimer);
+    d.over?.classList.remove("stack-drop");
+    d.ghost.classList.remove("stacking");
+    d.over = over;
+    d.armed = false;
+    if (over) d.holdTimer = setTimeout(() => {
+      if (d.over !== over || !d.ghost) return;
+      d.armed = true;
+      over.classList.add("stack-drop");
+      d.ghost.classList.add("stacking");
+      d.target?.classList.remove("drop");
+      d.target = null;
+    }, FMAP_STACK_HOLD);
+  }
+  const f = d.armed ? null : fmapFolderAt(e.clientX, e.clientY);
   if (f !== d.target) {
     d.target?.classList.remove("drop");
     d.target = f;
@@ -507,15 +540,28 @@ function fmapCarryMove(d, e) {
 }
 
 async function fmapCarryEnd(d) {
+  clearTimeout(d.holdTimer);
+  d.over?.classList.remove("stack-drop");
   d.ghost?.remove();
   d.card.classList.remove("carried");
   $("#lib-body .map-stage")?.classList.remove("carrying");
   d.target?.classList.remove("drop");
+  const key = d.card.dataset.key, sid = d.card.dataset.stack || null;
+  if (d.armed && d.over) {                       // held over a card: stacked with it
+    if (await stackOnto({ key, sid }, { key: d.over.dataset.key, stack: d.over.dataset.stack })) toast("Stacked.", 1500);
+    return;
+  }
   if (!d.target) return;
-  const key = d.card.dataset.key, to = d.target.dataset.folder;
+  const to = d.target.dataset.folder;
   const p = LIB.data.papers.find((x) => x.key === key);
   const known = new Set(LIB.data.folders.map((f) => f.id));
   if (!p || (known.has(p.folder) ? p.folder : "") === to) return;            // dropped on its own folder
+  if (sid) {                                     // a stack: all its papers move
+    try { await patchPapers(stackKeys(sid, p.folder), { folder: to }); toast(`Moved the stack to ${to ? to.split("/").join(" / ") : "Unsorted"}`, 2000); } catch (err) { toast(err.message, 4000); }
+    await renderLibrary();
+    if (LIB.previewStack === sid) previewStack(sid);
+    return;
+  }
   // shown moved at once, from what the page already knows; the file is moved meanwhile, and the
   // library is not read again for it (reading it takes a second or more). Undone if the move fails.
   const was = { folder: p.folder, path: p.path };

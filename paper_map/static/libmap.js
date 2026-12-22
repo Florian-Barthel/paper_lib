@@ -294,6 +294,9 @@ function setupMap() {
       if (key !== MAP.hover) { MAP.hover = key; mapHighlight(key); }
       return;
     }
+    // the mouse moves with no button held: the release was missed (outside the window, say); the drag
+    // ends where it is, nothing is dropped
+    if (e.pointerType === "mouse" && !e.buttons) { cancelDrag(); return; }
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
     if (!drag.moved) return;
@@ -301,6 +304,14 @@ function setupMap() {
     MAP.view.x = drag.start.x + dx; MAP.view.y = drag.start.y + dy;
     mapApplyView();
   });
+  const cancelDrag = () => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    MAP.dragging = false;
+    if (d.carry && d.ghost) { d.target?.classList.remove("drop"); d.target = null; d.armed = false; fmapCarryEnd(d); }
+  };
+  box.addEventListener("pointercancel", cancelDrag);
   box.addEventListener("pointerup", () => {
     if (!drag) return;
     const d = drag;
@@ -308,7 +319,8 @@ function setupMap() {
     MAP.dragging = false;
     if (d.carry && d.moved) { fmapCarryEnd(d); return; }
     if (d.moved) return;                                  // a pan is not a click
-    if (d.card) previewLibraryPaper(d.card.dataset.key);
+    if (d.card?.dataset.stack) previewStack(d.card.dataset.stack, d.card.dataset.key);   // a stack: its panel
+    else if (d.card) previewLibraryPaper(d.card.dataset.key);
     else closePanel();                                    // a click on the empty map
   });
   box.addEventListener("wheel", (e) => {
@@ -316,8 +328,22 @@ function setupMap() {
     if (!stage || !MAP.view) return;
     e.preventDefault();
     const r = stage.getBoundingClientRect();
-    mapZoomAt(Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+    // a pinch on a trackpad comes as a wheel with Ctrl held, in small steps: at 0.01 the map follows the
+    // fingers (the browser sends them so that exp(-deltaY / 100) is the pinch's own scale)
+    const rate = e.deltaMode === 1 ? 0.05 : e.ctrlKey ? 0.01 : 0.0015;
+    mapZoomAt(Math.exp(-e.deltaY * rate), e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
+  // Safari sends a pinch as gesture events (with the scale since the pinch began) instead
+  let pinch = 1;
+  box.addEventListener("gesturestart", (e) => { if (e.target.closest?.(".map-stage") && MAP.view) { e.preventDefault(); pinch = 1; } });
+  box.addEventListener("gesturechange", (e) => {
+    const stage = e.target.closest?.(".map-stage");
+    if (!stage || !MAP.view) return;
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    mapZoomAt(e.scale / pinch, e.clientX - r.left, e.clientY - r.top);
+    pinch = e.scale;
+  });
   box.addEventListener("click", (e) => {
     const z = e.target.closest?.(".map-zoom button");
     if (!z) return;

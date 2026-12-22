@@ -989,3 +989,88 @@ body.page-library #lib-bar { display: flex; }
 #lib-groups-pop .gv-row.off .gv-name, #lib-groups-pop .gv-row.dim .gv-name { color: var(--ink-3); text-decoration: line-through; }
 #lib-groups-pop .gv-row.dim .gv-name { text-decoration: none; }
 #lib-groups-pop .gv-foot { padding: 6px 12px 8px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 11.5px; }
+
+/* ------------------------------------------------------------------ stacks (DINO, DINOv2, ...): one card */
+.lib-teaser { position: relative; }
+.lib-paper.lib-stack {
+  box-shadow: 3px 3px 0 -1px #fff, 3px 3px 0 0 var(--line), 6px 6px 0 -1px #fff, 6px 6px 0 0 var(--line);
+}
+.lib-paper.lib-stack:hover {
+  box-shadow: 3px 3px 0 -1px #fff, 3px 3px 0 0 #c9cfd9, 6px 6px 0 -1px #fff, 6px 6px 0 0 #c9cfd9, var(--shadow-hi);
+}
+.lib-stack-n {
+  position: absolute; left: 5px; bottom: 5px; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 4px;
+  border-radius: 10px; background: rgba(24, 28, 36, .74); color: #fff; font-size: 11px; font-weight: 650; line-height: 1.5;
+}
+.lib-teaser .lib-stack-n { font-size: 11px; color: #fff; }
+#lib-body.list.size-s .lib-stack-n { left: 2px; bottom: 2px; padding: 0 4px 0 2px; font-size: 10px; }
+#lib-body.list.size-s .lib-stack-n svg { width: 10px; height: 10px; }
+/* a paper carried over a card: dropping it stacks the two */
+.lib-paper.stack-drop { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); background: #f3f6ff; }
+.lib-paper.stack-drop .lib-teaser::after {
+  content: "Stack together"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(59, 91, 219, .55); color: #fff; font-weight: 650; font-size: 13px;
+}
+#lib-body.list.size-s .lib-paper.stack-drop .lib-teaser::after { content: "Stack"; font-size: 11px; }
+/* an opened stack: its papers in a frame, with the stack's name */
+.lib-stack-group { border: 1.5px dashed var(--accent); border-radius: 12px; padding: 8px; background: rgba(255, 255, 255, .6); }
+#lib-body.grid .lib-stack-group { grid-column: 1 / -1; }
+.lib-stack-head { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; color: var(--accent); }
+.lib-stack-head svg { flex-shrink: 0; }
+.lib-stack-name {
+  flex: 1; min-width: 60px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink);
+  border: 1px solid transparent; border-radius: 6px; padding: 3px 6px; background: transparent;
+}
+.lib-stack-name::placeholder { color: var(--ink); opacity: 1; }
+.lib-stack-name:hover { border-color: var(--line); background: #fff; }
+.lib-stack-name:focus { border-color: var(--accent); background: #fff; outline: 2px solid var(--accent-soft); }
+.lib-stack-name:focus::placeholder { color: var(--ink-3); }
+.lib-stack-count { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.lib-stack-head button {
+  border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer;
+  color: var(--ink-2); white-space: nowrap;
+}
+.lib-stack-head button:hover { border-color: var(--accent); color: var(--accent); }
+.lib-stack-cards { display: flex; flex-direction: column; gap: 8px; }
+#lib-body.list.size-s .lib-stack-cards { gap: 4px; }
+#lib-body.grid .lib-stack-cards { display: grid; grid-template-columns: repeat(auto-fill, var(--lib-card)); gap: 12px; }
+#lib-body .lib-actions :is(.lib-stack-show, .lib-stack-rename, .lib-unstack, .lib-unstack-one) {
+  border: 0; background: none; color: var(--ink-2); font-size: 12px; cursor: pointer; padding: 2px 4px; border-radius: 6px; text-align: left;
+}
+#lib-body .lib-actions :is(.lib-stack-show, .lib-stack-rename, .lib-unstack, .lib-unstack-one):hover { background: #f1f3f6; }
+/* stacks on the Map: one card, layered edges, the number of papers on the image */
+.fmap .map-card.stack:not(.tile) {
+  box-shadow: 4px 4px 0 -1px #fff, 4px 4px 0 0 rgba(0, 0, 0, .16), 8px 8px 0 -1px #fff, 8px 8px 0 0 rgba(0, 0, 0, .12);
+}
+.fmap .map-card.stack:not(.tile):hover { box-shadow: 4px 4px 0 -1px #fff, 4px 4px 0 0 rgba(0, 0, 0, .16), 8px 8px 0 -1px #fff, 8px 8px 0 0 rgba(0, 0, 0, .12), 0 0 0 2px var(--accent); }
+.map-teaser, .map-card.tile .tile-img { position: relative; }
+.map-card .lib-stack-n { font-size: 12px; left: 6px; bottom: 6px; }
+.map-card.tile .lib-stack-n { font-size: 11px; }
+/* held over a card while carrying: released there, the two are stacked */
+#lib-body .map-card.stack-drop { box-shadow: 0 0 0 4px var(--accent), var(--shadow-hi); z-index: 4; }
+.map-card.stack-drop .map-teaser::after, .map-card.stack-drop .tile-img::after {
+  content: "Stack together"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(59, 91, 219, .55); color: #fff; font-weight: 650; font-size: 15px;
+}
+/* see-through, so the target's "Stack together" shows under it */
+.fmap-ghost.stacking { opacity: .5; box-shadow: 0 0 0 3px var(--accent), 0 0 0 9px var(--accent-soft); }
+/* a stack in the side panel */
+.p-stack-kicker { display: flex; align-items: center; gap: 6px; color: var(--accent); font-size: 12.5px; font-weight: 600; margin: 2px 40px 6px 0; }
+.p-stack-name {
+  width: 100%; box-sizing: border-box; font: inherit; font-size: 19px; font-weight: 650; color: var(--ink); line-height: 1.3;
+  border: 1px solid transparent; border-radius: 8px; padding: 4px 6px; margin: 0 0 10px -7px; background: transparent;
+}
+.p-stack-name::placeholder { color: var(--ink); opacity: 1; }
+.p-stack-name:hover { border-color: var(--line); }
+.p-stack-name:focus { border-color: var(--accent); outline: 2px solid var(--accent-soft); background: #fff; }
+.p-stack-name:focus::placeholder { color: var(--ink-3); }
+.p-stack-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.p-stack-row { display: flex; align-items: center; gap: 10px; padding: 5px; border: 1px solid var(--line); border-radius: 9px; background: #fff; cursor: pointer; }
+.p-stack-row:hover { border-color: var(--accent); }
+.p-stack-thumb { width: 72px; height: 40px; flex-shrink: 0; border-radius: 5px; overflow: hidden; background: #f1f3f6; }
+.p-stack-thumb img { width: 100%; height: 100%; object-fit: contain; background: #fff; display: block; }
+.p-stack-t { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.p-stack-t .venue { display: inline-block; vertical-align: 1px; margin-right: 5px; color: #fff; font-size: 9.5px; font-weight: 700; line-height: 1.5; padding: 0 4px; border-radius: 4px; }
+.p-stack-out { flex-shrink: 0; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 7px; font-size: 11.5px; color: var(--ink-2); cursor: pointer; }
+.p-stack-out:hover { border-color: var(--accent); color: var(--accent); }
+.p-in-stack { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
