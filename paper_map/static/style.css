@@ -882,3 +882,86 @@ body.page-library #lib-bar { display: flex; }
 .p-folder { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
 .p-folder:hover { border-color: var(--accent); }
 .p-folder:disabled { opacity: .6; }
+/* ------------------------------------------------------------------ folding folders */
+.lib-fold {
+  flex: none; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; margin-right: -2px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--g-ink, var(--ink-2)); cursor: pointer;
+}
+.lib-fold:hover { background: rgba(0, 0, 0, .06); }
+.lib-fold svg { transition: transform .15s; }
+.lib-folder.collapsed > .lib-folder-head .lib-fold svg { transform: rotate(-90deg); }
+.lib-folder-head { cursor: pointer; }
+.lib-folder-head input, .lib-folder-head button { cursor: auto; }
+.lib-folder-head button { cursor: pointer; }
+#lib-body .lib-folder.collapsed > .lib-list, #lib-body .lib-folder.collapsed > .lib-subs { display: none !important; }
+.lib-folder.collapsed > .lib-folder-head { padding-bottom: 4px; }
+/* grid: a folded folder is a narrow strip with only its name */
+#lib-body.grid .lib-folder.collapsed { flex: 0 1 280px; min-width: 0; padding-top: 10px; padding-bottom: 10px; }
+/* while dragging a paper, folded folders are drop targets like the others */
+#lib-body.drag-overview .lib-folder.collapsed > .lib-folder-head { padding-bottom: 4px; }
+/* while a paper is dragged: a folded folder held under it for a moment opens to show its sub-folders
+   (their headers only, as drop targets); in the grid's drag overview, sub-folders show at once */
+#lib-body .lib-folder.collapsed.drag-open > .lib-subs,
+#lib-body.drag-overview .lib-folder.collapsed > .lib-subs { display: flex !important; }
+#lib-body .lib-folder.collapsed.drag-open .lib-subs .lib-list { display: none !important; }
+#lib-body .lib-folder.collapsed.drag-open .lib-subs .lib-folder { padding-top: 6px; padding-bottom: 6px; }
+#lib-fold-all { display: inline-flex; align-items: center; gap: 5px; }
+#lib-fold-all[hidden] { display: none; }
+/* ------------------------------------------------------------------ library: Map (folders as squares) */
+.fmap-folder {
+  position: absolute; background: var(--g-bg, #eceef2); border: 2px solid var(--g-line, var(--line)); border-radius: 16px;
+}
+.fmap-folder.sub { background: rgba(255, 255, 255, .35); border-width: 1.5px; border-radius: 12px; }
+.fmap-head {
+  position: absolute; left: 16px; right: 16px; top: 8px; display: flex; align-items: center; gap: 12px;
+  color: var(--g-ink, var(--ink-2)); white-space: nowrap; overflow: hidden;
+}
+.fmap-name { font-size: 42px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fmap-folder.sub .fmap-head { top: 8px; }
+.fmap-folder.sub .fmap-name { font-size: 30px; }
+.fmap-count { flex: none; font-size: 21px; font-weight: 700; padding: 0 12px; border-radius: 16px; background: var(--g-line, var(--line)); }
+.fmap-folder.sub .fmap-count { font-size: 16px; padding: 0 9px; border-radius: 12px; }
+.fmap-empty { position: absolute; left: 16px; font-size: 12px; color: var(--ink-3); }
+.fmap .map-card { background: #fff; border-color: rgba(0, 0, 0, .08); }
+.fmap .map-card:not(.tile) { padding: 4px; }
+.fmap .map-card .map-teaser { aspect-ratio: 2 / 1; border-radius: 5px; margin-bottom: 4px; }
+/* Map: the selected paper can be carried to another folder */
+.fmap .map-card.previewed { cursor: grab; }
+.fmap .map-card.carried { opacity: .3; }
+.fmap-ghost { position: fixed; z-index: 1000; pointer-events: none; transform-origin: 0 0; box-shadow: 0 0 0 3px var(--accent), 0 12px 32px rgba(0, 0, 0, .25); }
+.map-stage.carrying, .map-stage.carrying * { cursor: grabbing !important; }
+.fmap-folder.drop { box-shadow: 0 0 0 4px var(--accent); }
+.fmap-folder.sub.drop { background: var(--accent-soft); }
+.fmap-own { position: absolute; border: 1.5px dashed var(--g-line, var(--line)); border-radius: 12px; pointer-events: none; }
+/* the conference tags on the cards can be hidden (top bar: Conferences) */
+#lib-venues { display: inline-flex; align-items: center; gap: 5px; }
+#lib-venues.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+#lib-body.no-venues .lib-title .venue { display: none; }
+
+/* Map, Tiles: a folder's papers as a grid of image cells, parted by thin lines */
+#lib-tiles { display: inline-flex; align-items: center; gap: 5px; }
+#lib-tiles[hidden] { display: none; }
+#lib-tiles.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.fmap-tiles { position: absolute; background: var(--g-line, var(--line)); border-radius: 3px; }
+.fmap .map-card.tile { padding: 0; border: 0; border-radius: 0; box-shadow: none; background: #fff; overflow: hidden; }
+.fmap .map-card.tile:hover { box-shadow: 0 0 0 2px var(--accent); z-index: 2; }
+.fmap .map-card.tile { display: flex; flex-direction: column; }
+.map-card.tile .tile-img { flex: 1; min-height: 0; }
+.map-card.tile img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.map-card.tile .lib-title { flex: none; justify-content: center; gap: .35em; padding: 0 6px; line-height: 1.35; font-weight: 600; }
+.map-card.tile .lib-title .venue { font-size: .72em; line-height: 1.5; }
+.map-card .card-year { flex: none; color: var(--ink-3); font-weight: 700; }
+/* map cards: one title size per card size (Map's cards are wider) */
+#lib-body.size-s .map-card:not(.tile) .lib-title { font-size: 12px; }
+#lib-body.size-l .map-card:not(.tile) .lib-title { font-size: 13.5px; }
+#lib-body.size-s .fmap .map-card:not(.tile) .lib-title { font-size: 14px; }
+#lib-body.size-l .fmap .map-card:not(.tile) .lib-title { font-size: 16px; }
+.map-card.tile.no-img .tile-img { display: none; }
+.map-card.tile.no-img .lib-title { flex: 1; height: auto !important; white-space: normal; flex-wrap: wrap; align-content: center; text-align: center; }
+
+/* all teaser images in grey (top bar: Grayscale) */
+#lib-gray { display: inline-flex; align-items: center; gap: 5px; }
+#lib-gray.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+#lib-body.gray img, body.lib-gray .lib-thumb img { filter: grayscale(1); }
+/* the year in front of a title only when no conference tag (which has the year) is shown */
+#lib-body:not(.no-venues) .lib-title .venue + .card-year { display: none; }

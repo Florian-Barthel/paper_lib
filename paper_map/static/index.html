@@ -19,12 +19,17 @@
       <div class="seg" id="lib-view" title="Show the papers as a list, a grid or a citation map">
         <button data-v="list">List</button>
         <button data-v="grid">Grid</button>
-        <button data-v="map" title="Papers on a map, pulled together by how often they cite each other">Map</button>
+        <button data-v="map" title="All papers on a map you can pan and zoom, each folder a square of its papers">Map</button>
+        <button data-v="connections" title="Papers on a map, pulled together by how often they cite each other">Connections</button>
       </div>
       <div class="seg" id="lib-size" title="Card size">
         <button data-v="l" title="Large: preview, conference, title, authors, supplementary, notes and review">Large</button>
         <button data-v="s" title="Small: preview, conference and title">Small</button>
       </div>
+      <button id="lib-venues" class="btn" title="Show or hide the conference tags (like CVPR'24) on the cards"></button>
+      <button id="lib-tiles" class="btn" hidden></button>
+      <button id="lib-gray" class="btn"></button>
+      <button id="lib-fold-all" class="btn" hidden></button>
       <button id="lib-reading" class="btn" title="Show only the papers on your reading list">Reading list</button>
       <button id="lib-new-folder" class="btn">New folder</button>
       <button id="lib-add" class="btn primary">Add paper</button>
@@ -188,6 +193,7 @@
   <script src="/static/reader.js"></script>
   <script src="/static/review.js"></script>
   <script src="/static/library.js"></script>
+  <script src="/static/libfolders.js"></script>
   <script src="/static/libmap.js"></script>
   <script src="/static/citedby.js"></script>
   <script src="/static/reading.js"></script>

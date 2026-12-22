@@ -46,6 +46,7 @@ async function startFromUrl(url) {
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || r.statusText);
+    if (d.new === false) { afterAdding(); showKnownPaper(d.key); return; }     // had it already: show it
   } catch (e) {
     toast("");
     showEmptyError(e.message);
@@ -79,14 +80,16 @@ function extractLinks(text) {
 async function addLinks(links) {
   showEmptyError("");
   const failed = [];
-  let added = 0, done = 0, next = 0;
+  let added = 0, known = 0, done = 0, next = 0;
   const one = async (link) => {
     try {
       const r = await fetch("/api/jobs/url", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: link }),
       });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
-      added++;
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || r.statusText);
+      if (d.new === false) known++;
+      else added++;
     } catch (e) {
       failed.push(link);
     }
@@ -94,8 +97,13 @@ async function addLinks(links) {
   };
   toast(`Adding papers… 0 of ${links.length} links`);
   await Promise.all([0, 1, 2].map(async () => { while (next < links.length) await one(links[next++]); }));
-  if (added) {
-    toast(`${added} paper${added === 1 ? "" : "s"} added to the library` + (failed.length ? `; ${failed.length} link${failed.length === 1 ? " was" : "s were"} not a paper.` : "."), failed.length ? 6000 : 3000);
+  if (added || known) {
+    const parts = [added ? `${added} paper${added === 1 ? "" : "s"} added to the library` : "",
+      !known ? "" : added ? `${known} ${known === 1 ? "was" : "were"} in it already`
+        : known === 1 ? "that paper was in your library already" : `${known === 2 ? "both" : "all " + known} papers were in your library already`,
+      failed.length ? `${failed.length} link${failed.length === 1 ? " was" : "s were"} not a paper` : ""].filter(Boolean);
+    const msg = parts.join("; ") + ".";
+    toast(msg.charAt(0).toUpperCase() + msg.slice(1), failed.length || known ? 6000 : 3000);
     libraryChanged();
     afterAdding();
   } else {

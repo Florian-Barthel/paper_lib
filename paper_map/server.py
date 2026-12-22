@@ -522,15 +522,17 @@ def _start(name: str, data: bytes, save: bool = False, source: str | None = None
     sp = library.supp_pdf(job.key)
     if sp:
         job.supp, job.supp_name = sp, (library.info(job.key).get("supp") or {}).get("name")
+    new = None
     if save:
         try:
-            library.add(job.key, data, name, source, touch=touch)
+            new = library.add(job.key, data, name, source, touch=touch)
         except OSError as e:
             traceback.print_exc()
             job.paper["warnings"] = [f"Could not save the paper to the library: {e}"]
     JOBS[job.id] = job
     threading.Thread(target=_run, args=(job, data), daemon=True).start()
-    return {"id": job.id}
+    # new: False when the paper was in the library already (the page then shows where it is)
+    return {"id": job.id, "key": job.key, "new": new}
 
 
 @app.post("/api/jobs")

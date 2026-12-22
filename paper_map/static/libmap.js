@@ -1,11 +1,12 @@
-// Library map: every saved paper as a card on a 2D map. Papers that cite each other are pulled together,
+// Connections: every saved paper as a card on a 2D map. Papers that cite each other are pulled together,
 // and the more often one cites the other (in-text citations, "Cited 3× in this paper"), the stronger
 // and shorter the link. Lines show the links. Drag the background to pan, the wheel zooms, cards can be
 // moved, a click opens the paper.
 
 const MAP = {
   pos: new Map(),          // key -> {x, y}: kept between renders, so the map stays put
-  view: null,              // {x, y, k}: pan and zoom
+  view: null,              // {x, y, k}: pan and zoom of the view shown
+  views: {},               // view name -> its pan and zoom (Map and Connections each keep theirs)
   graph: null,
   pollTimer: null,
 };
@@ -146,8 +147,9 @@ async function renderMap() {
   if (!box.querySelector(".map-stage")) box.innerHTML = `<p class="lib-empty">Drawing the citation map…</p>`;
   let g;
   try { g = await (await fetch("/api/library-graph")).json(); } catch { box.innerHTML = `<p class="lib-empty">Could not read the library.</p>`; return; }
-  if (LIB.view !== "map") return;
+  if (LIB.view !== "connections") return;
   MAP.graph = g;
+  MAP.view = MAP.views.connections || null;
   const size = MAP_CARD[LIB.size] || MAP_CARD.l;
   const colors = groupColors(LIB.data.folders.map((f) => f.id));
   const known = new Set(LIB.data.folders.map((f) => f.id));
@@ -179,7 +181,7 @@ async function renderMap() {
     const tint = c ? `--g-bg:${c[0]};--g-line:${c[1]};--g-ink:${c[2]};` : "";
     return `<div class="map-card" data-key="${esc(p.key)}" style="${tint}width:${d.w}px" title="${esc(p.title)}${folder ? "\n" + esc(folder.split("/").join(" / ")) : ""}">
       <div class="map-teaser">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : ""}</div>
-      <div class="lib-title">${venueTag(p)}<span class="lib-t">${esc(shortTitle(p.title))}</span></div>
+      <div class="lib-title">${venueTag(p)}${cardYear(p)}<span class="lib-t">${esc(shortTitle(p.title))}</span></div>
     </div>`;
   }).join("");
   const legend = [...LIB.data.folders.map((f) => f.id), ""].filter((id) => g.papers.some((p) => (known.has(p.folder) ? p.folder : "") === id))
@@ -190,6 +192,7 @@ async function renderMap() {
       <div class="map-help">${g.edges.length} citation link${g.edges.length === 1 ? "" : "s"}${g.pending ? ` · reading the references of ${g.pending} paper${g.pending === 1 ? "" : "s"}…` : ""} · drag to pan, wheel to zoom, hover a card for its links</div>
       <div class="map-zoom"><button data-z="in" title="Zoom in">+</button><button data-z="fit" title="Show all">⤢</button><button data-z="out" title="Zoom out">−</button></div>
     </div>`;
+  fitMapTitles();
   mapPlace();
   markPreviewed();
   if (!MAP.view) mapFit();
@@ -202,7 +205,7 @@ function mapSig(g) { return `${g.papers.length}/${g.edges.length}/${g.edges.redu
 
 // while references are still being read: look again now and then, and redraw only if something changed
 async function mapPoll() {
-  if (LIB.page !== "library" || LIB.view !== "map") return;
+  if (LIB.page !== "library" || LIB.view !== "connections") return;
   let g;
   try { g = await (await fetch("/api/library-graph")).json(); } catch { return; }
   if (mapSig(g) !== MAP.sig && !MAP.dragging) { renderMap(); return; }
@@ -231,12 +234,19 @@ function mapApplyView() {
 
 function mapFit() {
   const stage = $("#lib-body .map-stage");
-  if (!stage || !MAP.pos.size) return;
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const { x, y } of MAP.pos.values()) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-  const pad = 120, W = stage.clientWidth, H = stage.clientHeight;
+  if (!stage) return;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, pad = 120;
+  if (LIB.view === "map") {
+    if (!FMAP.bounds) return;
+    ({ x0, y0, x1, y1 } = FMAP.bounds);
+    pad = 40;
+  } else {
+    if (!MAP.pos.size) return;
+    for (const { x, y } of MAP.pos.values()) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  }
+  const W = stage.clientWidth, H = stage.clientHeight;
   const k = Math.min(1.2, W / (x1 - x0 + 2 * pad), H / (y1 - y0 + 2 * pad));
-  MAP.view = { k, x: W / 2 - k * (x0 + x1) / 2, y: H / 2 - k * (y0 + y1) / 2 };
+  MAP.view = MAP.views[LIB.view] = { k, x: W / 2 - k * (x0 + x1) / 2, y: H / 2 - k * (y0 + y1) / 2 };
   mapApplyView();
 }
 
@@ -269,13 +279,16 @@ function setupMap() {
     if (!stage || e.button !== 0 || e.target.closest(".map-zoom, .map-legend")) return;
     const card = e.target.closest(".map-card");
     MAP.dragging = true;
-    // the cards stay where they are: dragging from a card pans the map, like dragging the background
-    drag = { card, x: e.clientX, y: e.clientY, moved: false, start: { x: MAP.view.x, y: MAP.view.y } };
+    // the cards stay where they are: dragging from a card pans the map, like dragging the background.
+    // On the Map, the paper shown in the side panel is carried instead (to drop it on a folder).
+    const carry = LIB.view === "map" && card && card.dataset.key === LIB.previewKey && $("#panel").classList.contains("open");
+    drag = { card, carry, x: e.clientX, y: e.clientY, moved: false, start: { x: MAP.view.x, y: MAP.view.y } };
     stage.setPointerCapture(e.pointerId);
     e.preventDefault();
   });
   box.addEventListener("pointermove", (e) => {
     if (!drag) {
+      if (LIB.view !== "connections") return;            // only Connections has links to show
       const card = e.target.closest?.(".map-card");
       const key = card?.dataset.key || null;
       if (key !== MAP.hover) { MAP.hover = key; mapHighlight(key); }
@@ -284,6 +297,7 @@ function setupMap() {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
     if (!drag.moved) return;
+    if (drag.carry) { fmapCarryMove(drag, e); return; }
     MAP.view.x = drag.start.x + dx; MAP.view.y = drag.start.y + dy;
     mapApplyView();
   });
@@ -292,6 +306,7 @@ function setupMap() {
     const d = drag;
     drag = null;
     MAP.dragging = false;
+    if (d.carry && d.moved) { fmapCarryEnd(d); return; }
     if (d.moved) return;                                  // a pan is not a click
     if (d.card) previewLibraryPaper(d.card.dataset.key);
     else closePanel();                                    // a click on the empty map
@@ -307,6 +322,12 @@ function setupMap() {
     const z = e.target.closest?.(".map-zoom button");
     if (!z) return;
     const stage = box.querySelector(".map-stage");
+    if (z.dataset.z === "pack") {                     // Map: forget the folders' places, pack them anew
+      try { localStorage.removeItem(fmapStore()); } catch { /* private */ }
+      renderFolderMap();
+      mapFit();
+      return;
+    }
     if (z.dataset.z === "fit") mapFit();
     else mapZoomAt(z.dataset.z === "in" ? 1.3 : 1 / 1.3, stage.clientWidth / 2, stage.clientHeight / 2);
   });
@@ -326,5 +347,32 @@ function setupMap() {
       const p = LIB.data.papers.find((x) => x.key === el.dataset.key);
       el.classList.toggle("hot", (known.has(p?.folder) ? p.folder : "") === chip.dataset.folder);
     });
+  });
+}
+
+// map cards (Map and Connections): their titles have one size (style.css), a long one ends in "…";
+// only the captions of the Map's tiles are fitted to their cells
+function fitMapTitles() {
+  fitTileTitles();
+}
+
+// a card's year, as two digits ('24), in front of its title
+function cardYear(p) {
+  return p.year ? `<b class="card-year">'${esc(String(p.year).slice(-2))}</b>` : "";
+}
+
+// Map, Tiles: a caption (tag, year, title) too wide for its cell is made smaller until it fits, down to
+// 10 px; one too long even then keeps its size and ends in "…". Layout sizes, so the zoom does not matter.
+function fitTileTitles() {
+  const caps = [...document.querySelectorAll("#lib-body .map-card.tile:not(.no-img) .lib-title")];
+  if (!caps.length) return;
+  for (const c of caps) { c.style.fontSize = c.dataset.font || c.style.fontSize; c.dataset.font = c.style.fontSize; c.lastElementChild.style.flexShrink = "0"; }
+  const need = caps.map((c) => [c.scrollWidth, c.clientWidth]);
+  caps.forEach((c, i) => {
+    const [want, room] = need[i], base = parseFloat(c.dataset.font);
+    c.lastElementChild.style.flexShrink = "";
+    if (want <= room) return;
+    const fit = base * (room - 12) / Math.max(1, want - 12) * 0.97;     // 12: the padding, which stays
+    if (fit >= 10) c.style.fontSize = fit.toFixed(1) + "px";
   });
 }

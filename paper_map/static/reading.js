@@ -103,7 +103,7 @@ function paintReadingFilter() {
   const n = (LIB.data?.papers || []).filter((p) => p.reading).length;
   b.classList.toggle("on", LIB.readingOnly);
   b.innerHTML = `${BOOKMARK_SVG}<span>Reading list</span><span class="lib-reading-n">${n}</span>`;
-  b.hidden = LIB.view === "map";                 // the map always shows the whole library
+  b.hidden = isCanvasView();                     // the map views always show the whole library
 }
 
 function setupReading() {
