@@ -1026,10 +1026,11 @@ def fill_meta(key: str, data: bytes | None = None, title: str | None = None, kno
             return
         found = papermeta.detect(data, title or info(key).get("title"))
         aid = found["arxiv"] or _arxiv_id(info(key).get("source"))
-        if found["venue"] in (None, "arXiv") and aid:          # the authors' arXiv note, e.g. "Proc. VISAPP 2025"
-            note = resolver.arxiv_notes([aid]).get(aid)
-            if note and note.get("venue"):
+        if aid and (found["venue"] in (None, "arXiv") or not found["authors"]):
+            note = resolver.arxiv_notes([aid], authors=not found["authors"]).get(aid) or {}
+            if found["venue"] in (None, "arXiv") and note.get("venue"):   # the authors' note, e.g. "Proc. VISAPP 2025"
                 found["venue"], found["year"] = note["venue"], note.get("year") or found["year"]
+            found["authors"] = found["authors"] or note.get("authors") or []
         known = known or info(key).get("known") or {}
         if known:
             if not found["authors"] and known.get("authors"):

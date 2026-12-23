@@ -295,12 +295,24 @@ def _assign_sections(lines: list[Line], sections: list[Section]) -> None:
         ln.section = cur
 
 
+def _title_shown(title: str, lines: list[Line]) -> bool:
+    """Whether a title from the PDF's properties is the one printed at the top of the paper: most of its
+    words are there. Templates leave their own in the properties ("Overleaf Example")."""
+    def plain(t: str) -> str:
+        return re.sub(r"[^\w\s]", "", unicodedata.normalize("NFKD", t).lower())
+    words = {w for w in plain(title).split() if len(w) > 2}
+    text = re.sub(r"\s", "", plain(" ".join(ln.text for ln in lines)))
+    return not words or sum(w in text for w in words) >= 0.6 * len(words)
+
+
 def _paper_title(doc: pymupdf.Document, lines: list[Line]) -> str:
-    t = (doc.metadata or {}).get("title") or ""
-    if len(t) > 12 and not t.lower().endswith((".dvi", ".pdf", ".tex")):
-        return t.strip()
+    t = ((doc.metadata or {}).get("title") or "").strip()
+    if len(t) <= 12 or t.lower().endswith((".dvi", ".pdf", ".tex")):
+        t = ""
     first = [ln for ln in lines if ln.page == 0 and ln.rect.y1 < doc[0].rect.height * 0.45
              and not ln.text.lower().startswith("arxiv")]
+    if t and (not first or _title_shown(t, first)):
+        return t
     if not first:
         return "Untitled paper"
     big = max(ln.size for ln in first)

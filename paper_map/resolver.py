@@ -522,19 +522,22 @@ def arxiv_search(title: str, ref: dict | None = None) -> dict | None | bool:
 NOTE_RECHECK = 30 * 86400.0      # a preprint may be accepted somewhere later
 
 
-def arxiv_notes(ids: list[str]) -> dict[str, dict]:
+def arxiv_notes(ids: list[str], authors: bool = False) -> dict[str, dict]:
     """The journal reference and comment of arXiv records, and the venue they name (cached; records
     naming none are checked again after NOTE_RECHECK). Asks arXiv in batches; ids it could not
-    reach are left out."""
+    reach are left out. authors: the authors are needed too (records cached before they were kept are
+    asked for again)."""
     out, todo = {}, []
     for aid in dict.fromkeys(re.sub(r"v\d+$", "", a) for a in ids if a):
         e = CACHE.get_entry("axnote:" + aid)
         if e is not None and (e[0].get("venue") or e[1] < NOTE_RECHECK):
-            note = {k: e[0].get(k) for k in ("journal_ref", "comment", "doi")}
+            note = {k: e[0].get(k) for k in ("journal_ref", "comment", "doi", "authors")}
             v = venue_from_note(note["journal_ref"], note["comment"])     # read again: the rules may have improved
             if v:
                 note.update(venue=v["venue"], year=v["year"], text=v["text"])
             out[aid] = note
+            if authors and not note["authors"]:
+                todo.append(aid)
         else:
             todo.append(aid)
     for n in range(0, len(todo), 50):
@@ -554,7 +557,8 @@ def arxiv_notes(ids: list[str]) -> dict[str, dict]:
                 continue
             jr = re.sub(r"\s+", " ", e.findtext(f"{ns}journal_ref") or "").strip() or None
             cm = re.sub(r"\s+", " ", e.findtext(f"{ns}comment") or "").strip() or None
-            note = {"journal_ref": jr, "comment": cm, "doi": e.findtext(f"{ns}doi")}
+            names = [re.sub(r"\s+", " ", a.findtext(f"{ATOM}name") or "").strip() for a in e.findall(f"{ATOM}author")]
+            note = {"journal_ref": jr, "comment": cm, "doi": e.findtext(f"{ns}doi"), "authors": [a for a in names if a]}
             v = venue_from_note(jr, cm)
             if v:
                 note.update(venue=v["venue"], year=v["year"], text=v["text"])
