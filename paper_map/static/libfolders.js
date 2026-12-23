@@ -390,7 +390,7 @@ const fmapTip = (p) => esc(p.stackId ? `${fmapTitle(p)}: a stack of ${p.stackPap
 function fmapCardHtml(p, x, y, card) {
   const named = p.stackId && LIB.data?.stacks?.[p.stackId];
   return `<div class="map-card${fmapStackAttrs(p)}" data-key="${esc(p.key)}" style="transform:translate(${x}px,${y}px);width:${card.w}px;height:${card.h}px" title="${fmapTip(p)}">
-      <div class="map-teaser">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}</div>
+      <div class="map-teaser">${p.teaser ? `<img src="${teaserUrl(p)}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}</div>
       <div class="lib-title">${named ? "" : venueTag(p) + cardYear(p)}<span class="lib-t">${esc(shortTitle(fmapTitle(p)))}</span></div>
     </div>`;
 }
@@ -402,7 +402,7 @@ function fmapCardHtml(p, x, y, card) {
 function fmapTileCellHtml(p, x, y, w, h, font, capH) {
   const named = p.stackId && LIB.data?.stacks?.[p.stackId];
   return `<div class="map-card tile${p.teaser ? "" : " no-img"}${fmapStackAttrs(p)}" data-key="${esc(p.key)}" style="transform:translate(${x}px,${y}px);width:${w}px;height:${h}px" title="${fmapTip(p)}">
-      <div class="tile-img">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}</div>
+      <div class="tile-img">${p.teaser ? `<img src="${teaserUrl(p)}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}</div>
       <div class="lib-title" style="font-size:${font.toFixed(1)}px;height:${capH.toFixed(1)}px">${named ? "" : venueTag(p) + cardYear(p)}<span class="lib-t">${esc(shortTitle(fmapTitle(p)))}</span></div>
     </div>`;
 }

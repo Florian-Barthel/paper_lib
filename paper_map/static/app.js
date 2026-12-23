@@ -19,8 +19,8 @@ const state = {
   jobId: null, version: 0, status: null, paper: null,
   sections: [], citations: [], refs: new Map(),
   paragraphs: new Map(), abstracts: new Map(),
-  // reader | notes | review: this tab's own view (kept over a reload); a new tab starts with the last view used anywhere
-  mode: (() => { try { return sessionStorage.getItem("paper-map-mode") || localStorage.getItem("paper-map-mode") || "reader"; } catch { return "reader"; } })(),
+  // reader | notes | review. A paper always opens in the reader; only reloading the page keeps the view it was in
+  mode: (() => { try { return sessionStorage.getItem("paper-map-mode") || "reader"; } catch { return "reader"; } })(),
   selected: null, pollTimer: null,
   trail: [],              // papers you came from (cited papers opened from a card): {jobId, title, scroll, mode}
   restoreScroll: null,    // reader scroll position to restore once a paper is shown again
@@ -185,7 +185,6 @@ async function openPaper(idx) {
     if (jobId !== state.jobId) return;           // another paper was opened meanwhile
     toast("");
     rememberHere();
-    if (state.mode === "notes") state.mode = "reader";
     goToJob(data.id, r.display.title || "");
   } catch (e) {
     toast(e.message, 4000);
@@ -195,8 +194,9 @@ async function openPaper(idx) {
   }
 }
 
-function goToJob(id, title) {
+function goToJob(id, title, mode = "reader") {
   resetPaper();
+  if (mode === "reader") setMode(mode); else state.mode = mode;      // (the others are drawn once the paper is there)
   $("#empty").hidden = true;
   $("#paper-info").hidden = false;
   $("#paper-title").textContent = title;
@@ -207,9 +207,8 @@ function goToJob(id, title) {
 function goBack() {
   const prev = state.trail.pop();
   if (!prev) return;
-  state.mode = prev.mode;
   state.restoreScroll = prev.scroll;
-  goToJob(prev.jobId, prev.title);
+  goToJob(prev.jobId, prev.title, prev.mode);       // back to the view you left it in
 }
 
 function updateBack() {
@@ -747,16 +746,18 @@ setupReviewPage();
 setupLibrary();
 setupCitedBy();
 setupReading();
+setupAllNotes();
 loadNotePrefs();
-// the address says what is shown: #library, #settings, or #job=<id> (a paper)
+// the address says what is shown: #library, #notes (all notes), #settings, or #job=<id> (a paper)
 function loadFromHash() {
   const page = location.hash.replace(/^#/, "");
-  if (page === "library" || page === "settings") { showPage(page); return; }
+  if (page === "library" || page === "notes" || page === "settings") { showPage(page); return; }
   showPage(null);
   const m = location.hash.match(/job=(\w+)/);
   if (!m) { if (!state.paper && !state.jobId) { $("#empty").hidden = false; } return; }
   if (m[1] === state.jobId) return;
   const prev = state.trail.at(-1);
+  if (!loadFromHash.first) state.mode = "reader";        // (the page itself being loaded: the view it was in)
   if (prev && prev.jobId === m[1]) {           // the browser's back button
     state.trail.pop();
     state.mode = prev.mode;
@@ -768,4 +769,6 @@ function loadFromHash() {
   loadJob(m[1]);
 }
 addEventListener("hashchange", loadFromHash);
+loadFromHash.first = true;
 loadFromHash();
+loadFromHash.first = false;

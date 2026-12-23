@@ -154,9 +154,14 @@ function noteLineLabel(w) {
   return w.page ? `p. ${w.page}` : "";
 }
 
-function noteBullet(n) {
+// a note on a box (a figure, a formula) is on a page, not on a line
+const noteAt = (n) => {
   const w = noteWhere.get(noteWhereKey(n, state.jobId));
-  const line = $("#rv-lines").checked ? noteLineLabel(w) : "";
+  return noteLineLabel(n.box && w ? { ...w, line: null, page_line: null } : w);
+};
+
+function noteBullet(n) {
+  const line = $("#rv-lines").checked ? noteAt(n) : "";
   const text = n.text.trim().replace(/\s*\n\s*/g, " ");
   return `- ${line ? line + ": " : ""}${text}`;
 }
@@ -183,7 +188,7 @@ function renderReviewNotes() {
     const col = noteColor(c);
     html.push(`<div class="rv-group" style="${noteColorVars(col)}"><div class="rv-group-head"><span class="np-dot"></span>${esc(categoryLabel(c))}</div>`);
     for (const n of groups.get(c).sort((a, b) => { const p = order(a), q = order(b); return p[0] - q[0] || (p[1] ?? 0) - (q[1] ?? 0); })) {
-      const line = noteLineLabel(noteWhere.get(noteWhereKey(n, job)));
+      const line = noteAt(n);
       html.push(`<div class="rv-note" draggable="true" data-n="${esc(n.id)}" title="Drag into a field">
         <div class="rv-note-text">${line ? `<span class="np-line">${esc(line)}</span>` : ""}${esc(n.text)}</div>
         <div class="rv-note-used"></div></div>`);

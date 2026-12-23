@@ -93,6 +93,9 @@ function paintVenues() {
   if (typeof fitMapTitles === "function") fitMapTitles();       // map cards: the titles get the room
 }
 
+// a paper's teaser image; the address changes when another one is chosen, so the browser fetches it anew
+const teaserUrl = (p) => `/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}${p.teaser_own ? "-" + p.teaser_own : ""}`;
+
 // "A. One, B. Two, C. Three et al."
 function authorLine(list) {
   if (!list || !list.length) return "";
@@ -121,7 +124,7 @@ function applyLibView() {
 
 // ---------------------------------------------------------------------------- pages
 // show a page (called for the address: use goPage to go somewhere)
-function showPage(name) {           // "library", "settings" or null (back to the paper / start)
+function showPage(name) {           // "library", "notes", "settings" or null (back to the paper / start)
   LIB.page = name;
   document.body.classList.toggle("page-open", !!name);
   document.body.classList.toggle("page-library", name === "library");
@@ -129,6 +132,8 @@ function showPage(name) {           // "library", "settings" or null (back to th
   else if (!state.paper && !state.jobId) $("#empty").hidden = false;
   $("#library-page").hidden = name !== "library";
   $("#settings-page").hidden = name !== "settings";
+  $("#allnotes-page").hidden = name !== "notes";
+  $("#btn-allnotes").classList.toggle("on", name === "notes");
   $("#btn-library").classList.toggle("on", name === "library");
   $("#btn-settings").classList.toggle("on", name === "settings");
   // on the library / settings: the way back to the paper that is open
@@ -140,6 +145,7 @@ function showPage(name) {           // "library", "settings" or null (back to th
   if (name || LIB.previewKey) closePanel();     // a library paper's preview doesn't follow to the paper
   if (name === "library") renderLibrary();
   if (name === "settings") renderSettings();
+  if (name === "notes") renderAllNotes();
 }
 
 // ---------------------------------------------------------------------------- library
@@ -481,11 +487,11 @@ function previewStack(sid, topKey) {
   $("#panel-body").innerHTML = `
     <div class="p-stack-kicker">${STACK_SVG} Stack of ${ps.length} papers</div>
     <input class="p-stack-name" value="${esc(custom)}" placeholder="${esc(first.title)}" title="Rename the stack (empty: the newest paper's title)" maxlength="200">
-    <div class="p-thumb">${first.teaser ? `<img src="/api/library/${esc(first.key)}/teaser?v=${esc(String(first.added || ""))}" alt="">` : `<div class="p-note" style="padding:14px">No teaser image.</div>`}</div>
+    <div class="p-thumb">${first.teaser ? `<img src="${teaserUrl(first)}" alt="">` : `<div class="p-note" style="padding:14px">No teaser image.</div>`}</div>
     <div class="p-h">Papers in the stack</div>
     <div class="p-stack-list">${ps.map((p) => `
       <div class="p-stack-row" data-key="${esc(p.key)}" title="Show this paper">
-        <div class="p-stack-thumb">${p.teaser ? `<img src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy">` : ""}</div>
+        <div class="p-stack-thumb">${p.teaser ? `<img src="${teaserUrl(p)}" alt="" loading="lazy">` : ""}</div>
         <div class="p-stack-t">${venueTag(p)}<span>${esc(shortTitle(p.title))}</span></div>
         <button class="p-stack-out" title="Take this paper out of the stack">Take out</button>
       </div>`).join("")}</div>
@@ -538,7 +544,7 @@ async function previewLibraryPaper(key) {
   $("#panel-body").innerHTML = `
     <h2 class="p-title">${esc(p.title)}</h2>
     <div class="p-authors">${key === state.paper?.key ? esc(authors) : authorsHtml(p.authors, authors)}</div>
-    <div class="p-thumb ">${p.teaser ? `<img src="/api/library/${esc(key)}/teaser?v=${esc(String(p.added || ""))}" alt="">` : `<div class="p-note" style="padding:14px">No teaser image.</div>`}</div>
+    <div class="p-thumb ">${p.teaser ? `<img src="${teaserUrl(p)}" alt="">` : `<div class="p-note" style="padding:14px">No teaser image.</div>`}</div>
     <div class="p-h">Abstract</div>
     <div class="p-abstract" id="lib-abstract"><span class="p-note">Reading the abstract…</span></div>
     <div class="p-meta">
@@ -555,6 +561,7 @@ async function previewLibraryPaper(key) {
     <div class="p-links p-manage">
       <button class="p-reading" id="lib-supp" title="Attach a supplementary material PDF (or drop one on this paper)">${p.supp ? "Replace supplementary" : "Add supplementary material"}</button>
       ${p.supp ? `<button class="p-reading" id="lib-supp-del" title="Remove the supplementary material (moved to the library's .trash folder)">Remove supplementary</button>` : ""}
+      ${p.teaser_own ? `<button class="p-reading" id="lib-teaser-auto" title="The teaser is a box you chose in the paper: take the one found by itself again (usually Figure 1)">Use automatic teaser</button>` : ""}
       <button class="p-reading p-danger" id="lib-del" title="Remove from the library (moved to the library's .trash folder)">Remove from library</button>
     </div>
     <div class="p-h">Notes on this paper</div>
@@ -568,6 +575,15 @@ async function previewLibraryPaper(key) {
   $("#lib-open").onclick = () => openLibraryPaper(key);
   $("#lib-supp").onclick = () => { LIB.suppKey = key; $("#lib-supp-file").click(); };
   if ($("#lib-supp-del")) $("#lib-supp-del").onclick = () => removeSupp(key);
+  if ($("#lib-teaser-auto")) $("#lib-teaser-auto").onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      const r = await fetch(`/api/library/${key}/teaser`, { method: "DELETE" });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    } catch (err) { toast(`Could not change the teaser: ${err.message}`, 4000); e.target.disabled = false; return; }
+    await renderLibrary();
+    if (LIB.previewKey === key && !LIB.previewStack) previewLibraryPaper(key);
+  };
   $("#lib-del").onclick = async () => {
     if (!confirm(`Remove “${p.title}” from the library?\n\nIts PDF, notes and review are moved to the .trash folder inside the library folder.`)) return;
     await fetch(`/api/library/${key}`, { method: "DELETE" });
@@ -620,7 +636,7 @@ async function openLibraryPaper(key) {
     if (!r.ok) throw new Error(d.detail || r.statusText);
     toast("");
     if (d.id !== state.jobId) { state.trail = []; goToJob(d.id, p ? p.title : ""); }    // a fresh start, no Back trail
-    else { goPage(null); refreshOpenPaper(); }
+    else { if (!readerOn()) setMode("reader"); goPage(null); refreshOpenPaper(); }
   } catch (e) {
     toast(e.message, 4000);
   }

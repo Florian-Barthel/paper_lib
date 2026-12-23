@@ -11,15 +11,23 @@ CAPTION_RE = re.compile(r"^\s*(?:Figure|Fig\.?)\s*1\s*[:.|\-–—]", re.I)
 TARGET_W = 480
 
 
-def _render(page: pymupdf.Page, clip: pymupdf.Rect) -> bytes:
-    zoom = min(4.0, max(0.6, TARGET_W / max(clip.width, 1)))
+def _render(page: pymupdf.Page, clip: pymupdf.Rect, width: int = TARGET_W) -> bytes:
+    zoom = min(4.0, max(0.6, width / max(clip.width, 1)))
     pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)
     img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-    if img.width > TARGET_W:
-        img = img.resize((TARGET_W, max(1, round(img.height * TARGET_W / img.width))), Image.LANCZOS)
+    if img.width > width:
+        img = img.resize((width, max(1, round(img.height * width / img.width))), Image.LANCZOS)
     out = io.BytesIO()
     img.save(out, "JPEG", quality=82, optimize=True)
     return out.getvalue()
+
+
+def teaser_from_box(page: pymupdf.Page, rect: list[float]) -> bytes:
+    """A box you drew on a page as the teaser (a little larger than the found ones, to be sharp up close)."""
+    clip = pymupdf.Rect(rect).normalize() & page.rect
+    if clip.is_empty or clip.width < 1 or clip.height < 1:
+        raise ValueError("empty region")
+    return _render(page, clip, 800)
 
 
 def _graphics(page: pymupdf.Page) -> list[pymupdf.Rect]:

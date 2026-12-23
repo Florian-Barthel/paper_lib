@@ -73,10 +73,17 @@ cached in `.cache`, so a paper opens instantly the second time.
 - **Reader**: the paper with a card next to every citation and a line to it. Papers cited together share one box.
   Zoom with Ctrl + wheel or `+` / `-`; hold Ctrl and drag to pan.
 - **Notes**: select text to write a note; press Enter to save it (Shift+Enter for a new line). It moves into the
-  margin beside its text. Pick a colour first to set the category.
+  margin beside its text. Pick a colour first to set the category. For a figure or formula, click **Box note** (or
+  press `B`), drag a box around it and write; Esc cancels. The notes view shows that part of the page with the note.
+  **Use as teaser image** below the box makes it the paper's image in the library, with or without a note; **Use
+  automatic teaser** in the paper's preview goes back to Figure 1.
 - **Review**: the conference's review questions beside your notes; drag a note into an answer to add it as a bullet.
   **Copy all** copies the whole review. Other conferences' forms go in `REVIEW_FORMS` in `paper_map/static/review.js`.
 - **Read this paper** in a card's side panel opens that cited paper the same way; **← Back** returns.
+
+**All notes** (top left) lists the notes of every paper on one page: those on text with the quoted lines, those on a
+box with an image of the figure or formula, and the paper notes. Search them, or show one kind only; a click opens the
+paper at the note.
 
 **Library** (top left) shows the saved papers with their Figure 1. The top bar holds the count, the library folder
 and the controls: **List / Map / Connections**, **Large / Small**, **Conferences** (shows or hides the conference

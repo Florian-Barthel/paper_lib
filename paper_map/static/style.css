@@ -207,6 +207,12 @@ body:not(.reading) .reader-only { display: none !important; }
   border-left: 3px solid var(--nc-line, #e0b400); padding-left: 8px; margin-bottom: 5px;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
+/* what a box note is on: that part of the page */
+.np-shot { background: #fff; border: 1px solid var(--nc-border); border-radius: 6px; overflow: hidden; margin: 2px 0 7px; }
+.np-shot img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.np-shot.gone { aspect-ratio: auto !important; padding: 8px 10px; font-size: 12px; color: var(--ink-3); }
+.np-shot.gone img { display: none; }
+.np-shot.gone::after { content: "This part of the paper could not be read."; }
 .np-text { font-size: 13.5px; line-height: 1.5; color: var(--nc-ink, #2d2710); white-space: pre-wrap; }
 .np-line { font-weight: 600; color: var(--nc-line, #8a6d00); margin-right: 6px; }
 .np-line::after { content: " –"; font-weight: 400; opacity: .7; }
@@ -241,6 +247,19 @@ body.reading .check.reader-only { display: flex; }
 }
 .r-note:hover .r-note-del, .r-note:focus-within .r-note-del,
 .r-note:hover .r-note-color, .r-note:focus-within .r-note-color, .r-note.draft .r-note-color { opacity: 1; }
+/* a box: use it as the teaser image. Below the text while it is written, later an icon beside the others */
+.r-note.box textarea { padding-right: 62px; }
+.r-note-teaser { position: absolute; top: 3px; right: 43px; width: 18px; height: 18px; border: 0; border-radius: 4px; padding: 3px; background: none; color: var(--nc-ink); cursor: pointer; opacity: 0; transition: opacity .15s; }
+.r-note-teaser svg { display: block; flex-shrink: 0; }
+.r-note-teaser span { display: none; }
+.r-note:hover .r-note-teaser, .r-note:focus-within .r-note-teaser { opacity: 1; }
+.r-note-teaser:hover { background: rgba(0, 0, 0, .07); }
+.r-note.box.inline textarea { padding-right: 44px; }
+.r-note.inline .r-note-teaser {
+  position: static; display: flex; align-items: center; gap: 6px; width: 100%; height: auto; opacity: 1; padding: 5px 9px;
+  border-top: 1px solid var(--nc-border); border-radius: 0 0 7px 7px; font-size: 11.5px; white-space: nowrap;
+}
+.r-note.inline .r-note-teaser span { display: inline; }
 .r-note-del:hover, .r-note-color:hover { background: rgba(0, 0, 0, .07); }
 .r-note-pal {
   position: absolute; top: 24px; right: 3px; z-index: 6; display: flex; gap: 5px; padding: 6px;
@@ -256,6 +275,15 @@ body.reading .check.reader-only { display: flex; }
 .r-note-mark { position: absolute; z-index: 1; pointer-events: none; background: var(--nc-mark, rgba(255, 214, 10, .35)); border-radius: 2px; }
 .r-note-mark.draft { background: var(--nc-mark-weak, rgba(255, 214, 10, .18)); }
 .r-note-mark.hot { background: var(--nc-mark-hot, rgba(255, 180, 0, .55)); }
+/* a box around a figure or formula: an outline, so what is in it stays readable */
+.r-note-mark.box { background: none; border: 2px solid var(--nc-line, #e0b400); border-radius: 4px; }
+.r-note-mark.box.draft { border-style: dashed; }
+.r-note-mark.box.hot { background: var(--nc-mark-weak, rgba(255, 214, 10, .18)); }
+.r-draw { position: absolute; z-index: 8; pointer-events: none; border: 2px dashed var(--nc-line); border-radius: 4px; background: var(--nc-mark-weak); }
+#reader.boxing, #reader.boxing * { cursor: crosshair !important; user-select: none !important; -webkit-user-select: none !important; }
+#reader.boxing :is(.r-links, .r-links a, .r-mark, .r-card, .r-note) { pointer-events: none; }
+#btn-box.on, #btn-allnotes.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+#btn-box svg, #btn-allnotes svg { vertical-align: -2px; }
 .r-note-link { fill: none; stroke: var(--nc-line, #e0b400); stroke-width: 1.3; opacity: .7; transition: d .3s ease; }
 .r-note-link.hot { stroke-width: 2; opacity: 1; }
 .r-note-lead { fill: none; stroke: var(--nc-line, #f59f00); stroke-width: 1.5; stroke-dasharray: 4 3; opacity: 0; transition: opacity .15s; }
@@ -552,7 +580,7 @@ input.lib-folder-name:focus { border-color: var(--accent); outline: 2px solid va
 .lib-supp-add:hover { border-color: var(--accent); color: var(--accent); }
 /* the library and settings are pages of their own: no paper controls in the top bar */
 body.page-open #viewmode, body.page-open #paper-info, body.page-open #btn-back,
-body.page-open #controls .check, body.page-open #btn-general { display: none !important; }
+body.page-open #controls .check, body.page-open #btn-general, body.page-open #btn-box { display: none !important; }
 body.page-open #controls:not([hidden]) ~ #global-actions { margin-left: 0; }
 body.page-open #controls { margin-left: auto; }
 body.page-library #controls { display: none !important; }
@@ -1229,3 +1257,33 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
 .p-manage { margin-top: 10px; }
 .p-danger { color: #c92a2a; border-color: #f1b0b0; }
 .p-danger:hover { background: #fff0f0; }
+
+/* ------------------------------------------------------------------ all notes */
+.an-wrap { max-width: 820px; margin: 0 auto; padding: 28px 24px 60px; }
+.an-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 22px; }
+.an-head h2 { margin: 0; font-size: 22px; }
+#an-count { color: var(--ink-3); font-size: 13px; }
+#an-kind { margin-left: auto; }
+#an-q { width: 210px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; background: #fff; }
+#an-q:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.an-paper { margin: 0 0 30px; }
+.an-paper-head { display: flex; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 10px; }
+.an-paper-head .an-title { border: 0; background: none; padding: 0; text-align: left; font-size: 15px; font-weight: 650; cursor: pointer; line-height: 1.35; }
+.an-paper-head .an-title:hover { color: var(--accent); }
+.an-paper-head .venue { flex-shrink: 0; max-width: none; }
+.an-where { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--ink-3); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.an-general { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 0 0 8px; cursor: pointer; }
+.an-general:hover { border-color: #c5cad3; }
+.an-general b { font-size: 11.5px; color: var(--ink-3); font-weight: 600; }
+.an-general ul { margin: 3px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
+.an-general li { white-space: pre-wrap; }
+#an-body mark { background: #ffe066; color: inherit; border-radius: 2px; padding: 0 1px; }
+@media (max-width: 1400px) { body.page-library #btn-allnotes span, body.reading:not(.page-open) #btn-allnotes span, body.reading:not(.page-open) #btn-box span { display: none; } }
+/* a narrow window: the reader's top bar drawn closer together, so that all of it fits */
+@media (max-width: 1150px) {
+  body.reading:not(.page-open) #topbar { gap: 8px; padding: 0 10px; }
+  body.reading:not(.page-open) #controls { gap: 6px; }
+  body.reading:not(.page-open) #topbar .btn { padding: 6px 8px; }
+  body.reading:not(.page-open) #viewmode button { width: 56px; }
+  body.reading:not(.page-open) #paper-info { min-width: 60px; overflow: hidden; }
+}

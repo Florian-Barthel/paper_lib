@@ -11,6 +11,9 @@
     <button id="btn-library" class="btn" title="All your saved papers">
       <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 4h3v16H4zM9 4h3v16H9zM14.2 4.6l2.9-.8 4.2 15.5-2.9.8z" fill="currentColor"/></svg>
       Library</button>
+    <button id="btn-allnotes" class="btn" title="Your notes on all papers">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 3.8h14v11.4l-5 5H5z M14 20v-5h5 M8.5 8.5h7 M8.5 12h4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <span>All notes</span></button>
     <button id="btn-to-paper" class="btn" hidden>← Back to <span id="to-paper-title">paper</span></button>
     <!-- the library's own controls, shown in the top bar while the library is open -->
     <div id="lib-bar">
@@ -46,6 +49,9 @@
     <div id="controls" hidden>
       <button id="btn-save-paper" class="btn" hidden title="Save this paper to your library">+ Add to library</button>
       <button id="btn-reading" class="btn" title="Put this paper on your reading list">Reading list</button>
+      <button id="btn-box" class="btn reader-only" title="Draw a box around a figure or formula, to write a note on it or make it the paper's teaser image (B)" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.6 2.8"/></svg>
+        <span>Box note</span></button>
       <button id="btn-general" class="btn" title="Notes on the paper as a whole: a list of bullet points per note">Paper notes<span class="gn-count"></span></button>
       <button id="btn-cited-by" class="btn" title="Which papers cite this paper: those in your library, and all citing papers (Semantic Scholar)">Cited by</button>
       <label class="check reader-only" title="Show the cards of cited papers in the margins"><input type="checkbox" id="opt-cards" checked> Cards</label>
@@ -78,6 +84,22 @@
     <div class="lib-wrap">
       <div id="lib-body"></div>
       <input type="file" id="lib-supp-file" accept="application/pdf,.pdf" hidden>
+    </div>
+  </main>
+  <main id="allnotes-page" class="page" hidden>
+    <div class="an-wrap">
+      <div class="an-head">
+        <h2>All notes</h2>
+        <span id="an-count"></span>
+        <div class="seg" id="an-kind" title="Which notes are shown">
+          <button data-v="all">All</button>
+          <button data-v="text" title="Notes on lines of a paper">Text</button>
+          <button data-v="box" title="Notes on a figure or formula">Boxes</button>
+          <button data-v="general" title="Notes on a paper as a whole">Paper notes</button>
+        </div>
+        <input id="an-q" type="search" placeholder="Search notes and papers…" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="an-body"></div>
     </div>
   </main>
   <main id="settings-page" class="page" hidden>
@@ -193,6 +215,7 @@
   <script src="/static/liblist.js"></script>
   <script src="/static/citedby.js"></script>
   <script src="/static/reading.js"></script>
+  <script src="/static/allnotes.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

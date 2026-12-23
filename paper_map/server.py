@@ -23,7 +23,7 @@ from pydantic import BaseModel
 from . import abstracts, library, papermeta, resolver, venues
 from .pdfparse import parse_pdf
 from .html_teaser import teaser_from_html
-from .teaser import extract_teaser
+from .teaser import extract_teaser, teaser_from_box
 
 STATIC = Path(__file__).resolve().parent / "static"
 app = FastAPI(title="Paper Lib")
@@ -43,6 +43,15 @@ async def no_stale_assets(request, call_next):
 JOBS: dict[str, "Job"] = {}
 WORKERS = 8
 IDLE_PAUSE = 90.0   # seconds without a poll after which a job's remaining lookups wait
+
+
+def _region_jpeg(page, rect: list[float]) -> bytes:
+    """A part of a page as an image (rect: x0, y0, x1, y1 in PDF points), sharp enough to read a formula."""
+    clip = pymupdf.Rect(rect).normalize() & page.rect
+    if clip.is_empty or clip.width < 1 or clip.height < 1:
+        raise ValueError("empty region")
+    k = min(3.0, 1800 / clip.width, 2400 / clip.height)
+    return page.get_pixmap(matrix=pymupdf.Matrix(k, k), clip=clip, alpha=False).tobytes("jpeg", jpg_quality=92)
 
 
 _URL_RE = re.compile(r"^(?:https?://|www\.)[^\s<>]{4,}", re.I)
@@ -147,6 +156,16 @@ class Job:
                 if len(self._pages) > 80:                  # keep memory bounded
                     self._pages.pop(next(iter(self._pages)))
             return self._pages[key]
+
+    def region(self, n: int, rect: list[float]) -> bytes:
+        """A part of page n, for a note on a box."""
+        with self._doc_lock:
+            return _region_jpeg(self._page(n), rect)
+
+    def teaser(self, n: int, rect: list[float]) -> bytes:
+        """A part of page n, as the paper's teaser image."""
+        with self._doc_lock:
+            return teaser_from_box(self._page(n), rect)
 
     def page_text(self, n: int) -> list:
         """The text lines of page n, in reading order, as [x0, y0, x1, y1, font size, text] in PDF points,
@@ -729,6 +748,19 @@ def get_page(job_id: str, n: int, w: int = 1200):
                     headers={"Cache-Control": "private, max-age=86400"})
 
 
+@app.get("/api/jobs/{job_id}/page/{n}/region")
+def get_page_region(job_id: str, n: int, x0: float, y0: float, x1: float, y1: float):
+    """A part of a page (a figure or formula with a note on it), for the paper's notes page."""
+    job = _job(job_id)
+    if not 0 <= n < len(job.paper.get("pages") or []):
+        raise HTTPException(404, "Unknown page.")
+    try:
+        img = job.region(n, [x0, y0, x1, y1])
+    except ValueError:
+        raise HTTPException(400, "Empty region.")
+    return Response(img, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
 @app.get("/api/jobs/{job_id}/page/{n}/links")
 def get_page_links(job_id: str, n: int):
     """The links of a page (web addresses, figure and section references), for reader mode."""
@@ -905,6 +937,21 @@ def put_notes(job_id: str, notes: list[dict]):
     return {"ok": True, "count": len(notes)}
 
 
+@app.put("/api/jobs/{job_id}/teaser")
+def put_teaser(job_id: str, rect: list[float]):
+    """Make a box in the paper, [page, x0, y0, x1, y1], its teaser image in the library."""
+    job = _job(job_id)
+    if len(rect) != 5 or not 0 <= int(rect[0]) < len(job.paper.get("pages") or []):
+        raise HTTPException(404, "Unknown page.")
+    try:
+        img = job.teaser(int(rect[0]), rect[1:])
+    except ValueError:
+        raise HTTPException(400, "Empty region.")
+    _keep(job)
+    library.set_teaser(job.key, img)
+    return {"ok": True}
+
+
 def _clean_general(body: dict) -> list[str]:
     """General notes as they are saved: one list of bullet points, without empty ones."""
     return [str(b).strip() for b in (body.get("bullets") or [])[:1000] if str(b).strip()]
@@ -1007,12 +1054,62 @@ def get_library_details(key: str):
     return library.details(_lib_key(key))
 
 
+@app.get("/api/library-notes")
+def get_library_notes():
+    """Every note of the library, by paper (the page with all notes)."""
+    return {"papers": library.all_notes()}
+
+
+REGIONS = resolver.CACHE_DIR / "regions"      # images of the boxes with a note, made again when missing
+_region_lock = threading.Lock()
+
+
+@app.get("/api/library/{key}/region")
+def get_library_region(key: str, p: int, x0: float, y0: float, x1: float, y1: float):
+    """A part of a saved paper's page p (pages of the supplementary material count on after the paper's
+    last one), without opening the paper."""
+    key = _lib_key(key)
+    supp = library.supp_path(key)
+    st = supp.stat() if supp else None           # another supplement: other pages behind the paper's
+    name = json.dumps([key, p, x0, y0, x1, y1, [st.st_size, int(st.st_mtime)] if st else None])
+    f = REGIONS / f"{hashlib.sha1(name.encode()).hexdigest()}.jpg"
+    if not f.exists():
+        with _region_lock:                       # one at a time: PyMuPDF is not made for threads
+            if not f.exists():
+                data = library.pdf(key)
+                if not data or p < 0:
+                    raise HTTPException(404, "No such page.")
+                doc = pymupdf.open(stream=data, filetype="pdf")
+                n = p
+                if p >= len(doc):
+                    n, more = p - len(doc), library.supp_pdf(key)
+                    doc = pymupdf.open(stream=more, filetype="pdf") if more else None
+                if doc is None or n >= len(doc):
+                    raise HTTPException(404, "No such page.")
+                try:
+                    img = _region_jpeg(doc[n], [x0, y0, x1, y1])
+                except ValueError:
+                    raise HTTPException(400, "Empty region.")
+                library._write_bytes(f, img)
+    return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
 @app.get("/api/library/{key}/teaser")
 def get_library_teaser(key: str):
     p = library.paper_dir(_lib_key(key)) / "teaser.jpg"
     if not p.exists():
         raise HTTPException(404, "No teaser.")
     return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.delete("/api/library/{key}/teaser")
+def delete_library_teaser(key: str):
+    """Take the automatic teaser (Figure 1) again instead of the box chosen by hand."""
+    try:
+        library.reset_teaser(_lib_key(key))
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
 
 
 @app.post("/api/library/{key}/open")

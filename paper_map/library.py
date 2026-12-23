@@ -11,10 +11,10 @@ paper is a PDF named after its title. The app's own data sits in one hidden-ish 
     Another Paper Title.pdf                    a paper in no folder ("Unsorted")
     .paper-map/
       papers/<key>/paper.json      title, where its PDF (and supplement) are, source, dates
-      papers/<key>/notes.json      your notes on lines of the paper
+      papers/<key>/notes.json      your notes on lines of the paper, and on boxes drawn around a figure or formula
       papers/<key>/general.json    your general notes on the paper: one list of bullet points
       papers/<key>/review.json     your review
-      papers/<key>/teaser.jpg      Figure 1 of the paper, for the library list
+      papers/<key>/teaser.jpg      Figure 1 of the paper (or a box you chose), for the library list
       papers/<key>/cache.json      lookups and abstracts of its cited papers (imported into the local cache)
       thumbs/<ref key>.jpg         teaser images of cited papers, shared by all papers
       trash/                       papers and supplements removed from the library
@@ -600,8 +600,8 @@ def cited_by(key: str | None, arxiv: str | None, titles) -> list[dict]:
             meta = metas.get("meta:" + r["key"]) or {}
             if me.find(r["key"], r.get("arxiv") or meta.get("arxiv"), (meta.get("title"), r.get("title"))):
                 out.append({"key": p["key"], "title": p["title"], "venue": p.get("venue"), "year": p.get("year"),
-                            "authors": p.get("authors") or [], "teaser": p.get("teaser"), "added": p.get("added"),
-                            "n": r.get("n") or 0})
+                            "authors": p.get("authors") or [], "teaser": p.get("teaser"), "teaser_own": p.get("teaser_own"),
+                            "added": p.get("added"), "n": r.get("n") or 0})
                 break
     return out
 
@@ -703,11 +703,36 @@ def add(key: str, pdf: bytes, name: str, source: str | None = None, ref_key: str
     return new
 
 
+def set_teaser(key: str, jpeg: bytes) -> None:
+    """A teaser you chose (a box drawn in the paper), kept instead of the one found by itself."""
+    with _lock:
+        _write_bytes(paper_dir(key) / "teaser.jpg", jpeg)
+        update(key, teaser_own=round(time.time()))
+
+
+def reset_teaser(key: str) -> None:
+    """Back to the teaser found by itself (Figure 1)."""
+    from .teaser import extract_teaser
+    data = pdf(key)
+    if not data:
+        raise ValueError("The PDF is missing from the library folder.")
+    res = extract_teaser(data)
+    with _lock:
+        f = paper_dir(key) / "teaser.jpg"
+        if res:
+            _write_bytes(f, res[0])
+        else:
+            f.unlink(missing_ok=True)
+        d = info(key)
+        d.pop("teaser_own", None)
+        _save_info(key, d)
+
+
 def _make_teaser(key: str, pdf: bytes) -> None:
     from .teaser import extract_teaser
     try:
         res = extract_teaser(pdf)
-        if res:
+        if res and not info(key).get("teaser_own"):          # not over one you chose meanwhile
             _write_bytes(paper_dir(key) / "teaser.jpg", res[0])
     except Exception:
         pass
@@ -839,6 +864,35 @@ def save_general(key: str, bullets: list[str]) -> None:
     _history(key, "general", old, len(bullets) < len(old))
     _write(paper_dir(key) / "general.json", {"bullets": bullets})
     update(key, modified=time.time())
+
+
+def all_notes() -> list[dict]:
+    """The notes of every paper that has some, the papers last worked on first: {key, title, venue, year,
+    folder, modified, pages, general: [bullet, ...], notes: [...] in the order of the pages}."""
+    r = root()
+    base = r / DATA / "papers"
+    dirs = list(base.iterdir()) if base.exists() else []
+
+    def one(d: Path) -> dict | None:
+        if not (d / "notes.json").exists() and not (d / "general.json").exists():
+            return None
+        found = [n for n in notes(d.name) if isinstance(n, dict) and (n.get("text") or "").strip() and n.get("rects")]
+        bullets = [b for b in general(d.name) if b.strip()]
+        i = info(d.name) if found or bullets else {}
+        rel = i.get("pdf")
+        if not rel or not (r / rel).exists():
+            return None
+        # by page, then the left column before the right one (all of the note is in the page's right half)
+        def place(n):
+            page = n["rects"][0][0]
+            return page, min(q[1] for q in n["rects"] if q[0] == page) > 300, n["rects"][0][2], n["rects"][0][1]
+        found.sort(key=place)
+        return {"key": d.name, "title": i.get("title") or d.name, "venue": i.get("venue"), "year": i.get("year"),
+                "folder": rel.rsplit("/", 1)[0] if "/" in rel else "", "modified": i.get("modified"),
+                "pages": i.get("pages"), "general": bullets, "notes": found}
+
+    out = [p for p in _parallel(one, dirs) if p]
+    return sorted(out, key=lambda p: -(p["modified"] or 0))
 
 
 def review(key: str) -> dict:
@@ -1122,7 +1176,7 @@ def _entry(r: Path, d: Path, i: dict | None) -> dict | None:
         "key": d.name, "title": i.get("title") or d.name, "file": i.get("file"), "source": i.get("source"),
         "path": rel, "folder": folder, "added": i.get("added"), "opened": i.get("opened"),
         "modified": i.get("modified"), "pages": i.get("pages"),
-        "teaser": (d / "teaser.jpg").exists(), "notes": len(n), "general": len(g),
+        "teaser": (d / "teaser.jpg").exists(), "teaser_own": i.get("teaser_own"), "notes": len(n), "general": len(g),
         "supp": i.get("supp") if i.get("supp_file") and (r / i["supp_file"]).exists() else None,
         "review": sum(1 for v in rv.values() if str(v).strip()),
         "authors": i.get("authors") or [], "venue": i.get("venue"), "year": i.get("year"),

@@ -49,7 +49,7 @@ async function loadCitedLibrary(job) {
   $("#cb-lib-count").textContent = `(${list.length})`;
   $("#cb-lib").innerHTML = list.length ? list.map((p) => `
     <div class="cb-row cb-lib" data-key="${esc(p.key)}" title="Open this paper">
-      ${p.teaser ? `<img class="cb-thumb" src="/api/library/${esc(p.key)}/teaser?v=${esc(String(p.added || ""))}" alt="" loading="lazy">` : `<div class="cb-thumb"></div>`}
+      ${p.teaser ? `<img class="cb-thumb" src="${teaserUrl(p)}" alt="" loading="lazy">` : `<div class="cb-thumb"></div>`}
       <div class="cb-main">
         <div class="cb-title">${venueTag(p)} <span>${esc(shortTitle(p.title))}</span></div>
         <div class="cb-sub">${p.n ? `cites it ${p.n}×` : "in its references"}${p.authors?.length ? ` · ${esc(p.authors[0])}${p.authors.length > 1 ? " et al." : ""}` : ""}</div>

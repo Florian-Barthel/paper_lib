@@ -18,7 +18,10 @@ const READER = {
   blocks: [],       // cards of citations written in one bracket: {side, y, items, box: {x, y, w, h}}
   pageBoxes: [],    // {x, y, w, h} of every page, in reader pixels
   built: null,      // job id the reader was built for
-  notes: [],        // the reader's notes: {id, rects: [[page, x0, y0, x1, y1]] in PDF points, quote, text, draft}
+  notes: [],        // the reader's notes: {id, rects: [[page, x0, y0, x1, y1]] in PDF points, quote, text, draft};
+                    // box: true for a note on a box drawn around a figure or formula (one rect, no quote)
+  boxMode: false,   // drawing a box for a note
+  goNote: null,     // {key, id}: a note to show once its paper is open (from the page with all notes)
   notesJob: null,   // job the notes were loaded for
   noteBlocks: [],   // notes as layout blocks (built by renderNotes)
   showCards: true,
@@ -71,7 +74,7 @@ const notesOn = () => state.mode === "notes";
 function setMode(mode) {
   if (!["reader", "notes", "review"].includes(mode)) mode = "reader";      // e.g. the old map or split view
   state.mode = mode;
-  try { sessionStorage.setItem("paper-map-mode", mode); localStorage.setItem("paper-map-mode", mode); } catch { /* private window */ }
+  try { sessionStorage.setItem("paper-map-mode", mode); } catch { /* private window */ }
   document.querySelectorAll("#viewmode button").forEach((b) => b.classList.toggle("on", b.dataset.v === mode));
   document.body.classList.toggle("reading", readerOn());
   document.body.classList.toggle("noting", mode === "notes");
@@ -80,6 +83,7 @@ function setMode(mode) {
   $("#notes-page").hidden = !notesOn();
   $("#review-page").hidden = mode !== "review";
   if (state.paper) $("#zoom-ui").hidden = !readerOn();
+  setBoxMode(false);
   $("#tooltip").hidden = true;
   renderNotePalette();
   if (readerOn()) buildReader();
@@ -332,6 +336,7 @@ async function fetchNotes() {
     READER.notes = notes.filter((n) => n && n.rects && n.rects.length && (n.text || "").trim());
   } catch { return; }
   if (readerOn() && READER.built === job) { renderNotes(); layoutReader(); }
+  showWaitingNote();
 }
 
 // Notes are saved a moment after the last change. The list is taken right away, for the paper the notes
@@ -342,7 +347,7 @@ function saveNotes() {
   if (!job || job !== state.jobId) return;          // notes of another paper are showing: nothing to save here
   clearTimeout(noteSaveTimer);
   const keep = READER.notes.filter((n) => !n.draft && n.text.trim())
-    .map(({ id, rects, quote, text, created, color }) => ({ id, rects, quote, text, created, color }));
+    .map(({ id, rects, quote, text, created, color, box }) => ({ id, rects, quote, text, created, color, box }));
   pendingNotes = { job, key: state.paper?.key, keep };
   noteSaveTimer = setTimeout(flushNotes, 400);
 }
@@ -351,11 +356,12 @@ function flushNotes() {
   clearTimeout(noteSaveTimer);
   const p = pendingNotes;
   pendingNotes = null;
-  if (!p) return;
-  fetch(`/api/jobs/${p.job}/notes`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p.keep), keepalive: true })
+  if (!p) return Promise.resolve();
+  const sent = fetch(`/api/jobs/${p.job}/notes`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p.keep), keepalive: true })
     .then(() => { if (p.keep.length && p.job === state.jobId) $("#btn-save-paper").hidden = true; })
     .catch(() => toast("Could not save the notes."));
   noteChannel?.postMessage({ type: "notes", key: p.key, notes: p.keep });     // other tabs with this paper
+  return sent;
 }
 addEventListener("pagehide", flushNotes);         // closing or reloading the tab: save now
 
@@ -373,7 +379,7 @@ function applyRemoteNotes(remote) {
     if (!n) { next.push({ ...r }); continue; }
     if (n.id !== editing) {
       const recolor = n.color !== r.color;
-      Object.assign(n, { text: r.text, color: r.color, rects: r.rects, quote: r.quote, draft: false });
+      Object.assign(n, { text: r.text, color: r.color, rects: r.rects, quote: r.quote, box: r.box, draft: false });
       const ta = doc.querySelector(`.r-note[data-n="${n.id}"] textarea`);
       if (ta && ta.value !== n.text) { ta.value = n.text; fitNote(ta); }
       if (recolor) paintNote(n);
@@ -437,7 +443,7 @@ function renderNotes() {
     for (const [p, a, b, c, d] of rects) {
       const q = READER.pageBoxes[p];
       const m = document.createElement("div");
-      m.className = "r-note-mark" + (note.draft ? " draft" : "");
+      m.className = "r-note-mark" + (note.box ? " box" : "") + (note.draft ? " draft" : "");
       m.dataset.n = note.id;
       m.style.cssText = `left:${q.x + a * q.scale}px;top:${q.y + b * q.scale}px;width:${(c - a) * q.scale}px;height:${(d - b) * q.scale}px`;
       doc.appendChild(m);
@@ -454,11 +460,12 @@ function renderNotes() {
     lead.setAttribute("d", `M${pb.x + (L ? x0 : x1) * pb.scale},${ly} L${L ? pb.x : pb.x + pb.w},${ly}`);
     svg.appendChild(lead);
     const el = document.createElement("div");
-    el.className = "r-note" + (note.draft ? " draft" : "") + (note.inline ? " inline" : "");
+    el.className = "r-note" + (note.box ? " box" : "") + (note.draft ? " draft" : "") + (note.inline ? " inline" : "");
     el.dataset.n = note.id;
     el.innerHTML = `<textarea rows="1" placeholder="Write a note…" spellcheck="true"></textarea>
       <button class="r-note-color" title="Color / category" aria-label="Color"></button>
       <button class="r-note-del" title="Delete note" aria-label="Delete note">×</button>
+      ${note.box ? `<button class="r-note-teaser" title="Use this box as the paper's teaser image in the library" aria-label="Use as teaser image">${TEASER_SVG}<span>Use as teaser image</span></button>` : ""}
       <div class="r-note-pal" hidden></div>`;
     const ta = el.querySelector("textarea");
     ta.value = note.text;
@@ -484,6 +491,9 @@ function renderNotes() {
       if (note.inline) setTimeout(() => toMargin(note), 0);     // written: off to the margin
     });
     el.querySelector(".r-note-del").addEventListener("click", (e) => { e.stopPropagation(); removeNote(note.id); });
+    const tb = el.querySelector(".r-note-teaser");
+    tb?.addEventListener("pointerdown", (e) => e.preventDefault());
+    tb?.addEventListener("click", (e) => { e.stopPropagation(); boxAsTeaser(note); });
     // color picker: buttons don't take the focus, so a draft being written isn't dropped
     const pal = el.querySelector(".r-note-pal");
     el.querySelector(".r-note-color").addEventListener("pointerdown", (e) => e.preventDefault());
@@ -726,6 +736,113 @@ function noteFromSelection() {
   layoutReader();
 }
 
+// ---- box notes: in box mode (the "Box note" button or B) a drag draws a box around a figure or formula, and
+// a note opens below it. One box per go; Esc leaves the mode.
+function setBoxMode(on) {
+  READER.boxMode = !!on && readerOn() && !!state.paper;
+  $("#reader").classList.toggle("boxing", READER.boxMode);
+  const b = $("#btn-box");
+  b.classList.toggle("on", READER.boxMode);
+  b.setAttribute("aria-pressed", String(READER.boxMode));
+  if (!READER.boxMode) return;
+  window.getSelection()?.removeAllRanges();
+  if (!READER.showNotes) { $("#opt-notes").checked = true; setReaderShow("showNotes", true); }     // or it could not be seen
+  toast("Drag a box around a figure or formula. Esc to cancel.", 4000);
+}
+
+const TEASER_SVG = `<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M3.5 5h17v14h-17z M4 16.5l5-5 4 4 2.5-2.5 4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="15.5" cy="9" r="1.5" fill="currentColor"/></svg>`;
+
+// a box as the paper's teaser image in the library. A box without a note has done its work then and goes away
+async function boxAsTeaser(note) {
+  const job = state.jobId;
+  try {
+    const r = await fetch(`/api/jobs/${job}/teaser`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(note.rects[0]) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  } catch (err) { toast(`Could not set the teaser image: ${err.message}`, 4000); return; }
+  toast("This box is the paper's teaser image now.", 3000);
+  if (job !== state.jobId) return;
+  $("#btn-save-paper").hidden = true;                  // (it is in the library, at the latest since now)
+  if (note.draft && !note.text.trim()) removeNote(note.id);
+}
+
+function noteFromBox(page, x0, y0, x1, y1) {
+  dropEmptyNotes(null);
+  const rect = [page, x0, y0, x1, y1].map((v, i) => (i ? Math.round(v * 10) / 10 : v));
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  READER.notes.push({ id, rects: [rect], quote: "", box: true, text: "", draft: true, inline: true, created: Date.now(), color: READER.lastColor });
+  renderNotes();
+  layoutReader();
+  const ta = $("#reader-doc").querySelector(`.r-note[data-n="${id}"] textarea`);
+  ta?.focus({ preventScroll: true });
+  ta?.closest(".r-note").scrollIntoView({ block: "nearest" });
+}
+
+function setupBoxNotes() {
+  const root = $("#reader"), doc = $("#reader-doc");
+  let draw = null;                    // {page, r: the page on screen, x, y: where the drag began, el}
+  $("#btn-box").addEventListener("click", () => setBoxMode(!READER.boxMode));
+  document.addEventListener("keydown", (e) => {
+    if (!readerOn() || !state.paper || LIB.page) return;
+    if (e.key === "Escape" && READER.boxMode) { e.stopImmediatePropagation(); drop(); setBoxMode(false); $("#toast").hidden = true; return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, textarea, select")) return;
+    if (e.key.toLowerCase() === "b") { e.preventDefault(); setBoxMode(!READER.boxMode); }
+  }, true);
+  const drop = () => { draw?.el.remove(); draw = null; };
+  // the box in client pixels, kept on the page it was begun on
+  const boxAt = (e) => {
+    const { r } = draw;
+    const cx = Math.min(r.right, Math.max(r.left, e.clientX)), cy = Math.min(r.bottom, Math.max(r.top, e.clientY));
+    const x = r.left + draw.x, y = r.top + draw.y;
+    return [Math.min(x, cx), Math.min(y, cy), Math.max(x, cx), Math.max(y, cy)];
+  };
+  root.addEventListener("pointerdown", (e) => {
+    if (!READER.boxMode || e.button !== 0 || e.ctrlKey || e.metaKey) return;
+    const page = [...doc.querySelectorAll(".r-text")].find((l) => {
+      const q = l.getBoundingClientRect();
+      return e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom;
+    });
+    if (!page) return;
+    e.preventDefault();
+    const r = page.getBoundingClientRect();
+    const el = document.createElement("div");
+    el.className = "r-draw";
+    el.style.cssText = noteColorVars(noteColor(READER.lastColor));
+    doc.appendChild(el);
+    draw = { page: +page.dataset.p, layer: page, r, x: e.clientX - r.left, y: e.clientY - r.top, el };
+    root.setPointerCapture(e.pointerId);
+  });
+  root.addEventListener("pointermove", (e) => {
+    if (!draw) return;
+    draw.r = draw.layer.getBoundingClientRect();               // scrolled while drawing
+    const [a, b, c, d] = boxAt(e), o = doc.getBoundingClientRect(), z = READER.zoom;
+    Object.assign(draw.el.style, { left: (a - o.left) / z + "px", top: (b - o.top) / z + "px", width: (c - a) / z + "px", height: (d - b) / z + "px" });
+  });
+  root.addEventListener("pointerup", (e) => {
+    if (!draw) return;
+    draw.r = draw.layer.getBoundingClientRect();
+    const [a, b, c, d] = boxAt(e), { r, page } = draw;
+    drop();
+    if (c - a < 8 || d - b < 8) return;                        // a click, not a box: still in box mode
+    const [pw, ph] = state.paper.pages[page], fx = pw / r.width, fy = ph / r.height;
+    root.addEventListener("click", swallow, { capture: true, once: true });     // the end of the drag is not a click
+    setTimeout(() => root.removeEventListener("click", swallow, { capture: true }), 0);
+    setBoxMode(false);
+    $("#toast").hidden = true;
+    noteFromBox(page, (a - r.left) * fx, (b - r.top) * fy, (c - r.left) * fx, (d - r.top) * fy);
+  });
+  const swallow = (e) => { e.stopPropagation(); e.preventDefault(); };
+  root.addEventListener("pointercancel", drop);
+}
+
+// the image of a box note's region (base: "/api/jobs/<id>/page/<n>/region" takes the page in its path)
+const noteRegionQuery = (n) => { const [, x0, y0, x1, y1] = n.rects[0]; return `x0=${x0}&y0=${y0}&x1=${x1}&y1=${y1}`; };
+// shown as large as in print or up to 1.5 times that; the space is kept while the image loads
+function noteRegionImg(n, src) {
+  const [, x0, y0, x1, y1] = n.rects[0], w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
+  return `<div class="np-shot" style="max-width:${Math.round(w * 1.5)}px;aspect-ratio:${w.toFixed(1)}/${h.toFixed(1)}"><img src="${esc(src)}" alt="Part of page ${n.rects[0][0] + 1}" loading="lazy" draggable="false"
+    onerror="this.parentElement.classList.add('gone')"></div>`;
+}
+
 function setReaderShow(what, on) {
   READER[what] = on;
   try { localStorage.setItem(what === "showCards" ? "paper-map-show-cards" : "paper-map-show-notes", on ? "1" : "0"); } catch { /* private */ }
@@ -817,18 +934,20 @@ async function renderNotesPage() {
     }
     for (const { n, w } of groups.get(g).sort(cmp)) {
       const c = noteColor(n.color);
-      const label = showLines && lineLabel(w) ? `<span class="np-line">${esc(lineLabel(w))}</span>` : "";
+      const at = n.box ? (w.supp_page ? `Supp. page ${w.supp_page}` : `Page ${n.rects[0][0] + 1}`) : lineLabel(w);    // a box has no line
+      const label = showLines && at ? `<span class="np-line">${esc(at)}</span>` : "";
+      const sv = suppVersion(n.rects[0][0]);
       // the other grouping as a small tag: the category in section view, the section in category view
       const tag = byCat ? `<span class="np-tag sec">${esc(secTitle(secOf(w)))}</span>`
         : READER.categories[c.id] ? `<span class="np-tag">${esc(READER.categories[c.id])}</span>` : "";
       html.push(`<div class="np-note" data-n="${esc(n.id)}" title="Show in the paper" style="${noteColorVars(c)}">
-        ${tag}<div class="np-quote">${esc(n.quote)}</div>
+        ${tag}${n.box ? noteRegionImg(n, `/api/jobs/${job}/page/${n.rects[0][0]}/region?${noteRegionQuery(n)}${sv ? "&s=" + sv : ""}`) : `<div class="np-quote">${esc(n.quote)}</div>`}
         <div class="np-text">${label}${esc(n.text)}</div></div>`);
     }
     html.push(`</section>`);
   }
   $("#np-count").textContent = notes.length === 1 ? "1 note" : `${notes.length} notes`;
-  wrap.innerHTML = html.join("") || `<p class="np-empty">No notes yet. In the reader, select text in the paper to write a note about it.</p>`;
+  wrap.innerHTML = html.join("") || `<p class="np-empty">No notes yet. In the reader, select text in the paper to write a note about it, or draw a box around a figure or formula with <b>Box note</b>.</p>`;
 }
 
 // the colors with a name field each, to use them as categories
@@ -867,6 +986,15 @@ function showNoteInReader(id) {
   const flash = () => root.querySelectorAll(`[data-n="${id}"]`).forEach((m) => m.classList.toggle("hot"));
   flash();
   setTimeout(flash, 1600);
+}
+
+// a note picked on the page with all notes: shown once its paper is open and its notes are read
+function showWaitingNote() {
+  const g = READER.goNote;
+  if (!g || !state.paper || state.paper.key !== g.key || READER.notesJob !== state.jobId || !READER.notes.some((n) => n.id === g.id)) return;
+  READER.goNote = null;
+  if (!READER.showNotes) { $("#opt-notes").checked = true; setReaderShow("showNotes", true); }
+  showNoteInReader(g.id);
 }
 
 function setupNotesPage() {
@@ -1225,10 +1353,12 @@ function setupReader() {
   root.addEventListener("mousemove", (e) => {
     let id = e.target.closest(".r-note")?.dataset.n ?? null;
     if (id == null && READER.showNotes && !e.target.closest(".r-card, .r-box, .r-mark")) {
-      // the highlights let the pointer through (for selecting), so test their boxes
+      // the highlights let the pointer through (for selecting), so test their boxes; the smallest one wins
+      // (a line with a note inside a box with a note)
+      let least = Infinity;
       for (const m of root.querySelectorAll(".r-note-mark")) {
-        const r = m.getBoundingClientRect();
-        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { id = m.dataset.n; break; }
+        const r = m.getBoundingClientRect(), size = r.width * r.height;
+        if (size < least && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { id = m.dataset.n; least = size; }
       }
     }
     if (id === noteHot) return;
@@ -1241,6 +1371,7 @@ function setupReader() {
     root.querySelectorAll(".r-note-mark.hot, .r-note-link.hot, .r-note-lead.hot, .r-note.hot").forEach((m) => m.classList.remove("hot"));
   });
   setupNotesPage();
+  setupBoxNotes();
   setupNotePalette();
   $("#opt-cards").checked = READER.showCards;
   $("#opt-notes").checked = READER.showNotes;
