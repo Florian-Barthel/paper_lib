@@ -36,8 +36,8 @@ saved with a small teaser thumbnail.
 
 ## Install
 
-**As an app:** downloads for Windows, Ubuntu and macOS (Apple silicon) will be on the
-[releases page](https://github.com/Florian-Barthel/paper_lib/releases). They are not signed, so the system warns you
+**As an app:** download it for Windows, Ubuntu (22.04 or later) or macOS (Apple silicon) from the
+[releases page](https://github.com/Florian-Barthel/paper_lib/releases/latest). It is not signed, so the system warns you
 the first time: on Windows click *More info*, then *Run anyway*; on macOS open *System Settings > Privacy & Security*
 and click *Open Anyway*.
 
@@ -75,7 +75,8 @@ instead: `%LOCALAPPDATA%\Paper Lib`, `~/Library/Application Support/Paper Lib` o
 **Building the app.** `uv run --group desktop python -m paper_map.desktop` runs it in its own window, and
 `uv run --group build pyinstaller packaging/paper-lib.spec --noconfirm` bundles it for the system you are on, into
 `dist/Paper Lib`. On GitHub, *Actions > Build the app* makes the installers for all three systems. For a release, set
-the version in `paper_map/__init__.py` and `pyproject.toml` and push a tag such as `v0.2.0`.
+the version in `paper_map/__init__.py` and `pyproject.toml` and push a tag such as `v0.2.0`: once all
+builds and their tests have passed, it is published with the downloads.
 
 ## Using it
 
