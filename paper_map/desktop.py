@@ -228,6 +228,8 @@ def _check() -> None:
     import pymupdf
 
     import webview  # noqa: F401  (that it is bundled)
+    if sys.platform.startswith("linux"):
+        import webview.platforms.qt  # noqa: F401  (and Qt's browser, with the libraries it needs)
     s = Server(0)
     s.start()
 

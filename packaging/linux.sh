@@ -30,10 +30,39 @@ Maintainer: Paper Lib <paper-lib@users.noreply.github.com>
 Homepage: https://github.com/Florian-Barthel/paper_lib
 Section: science
 Priority: optional
-Depends: libnss3, libxcomposite1, libxdamage1, libxrandr2, libxkbcommon-x11-0, libxcb-cursor0, libegl1, libgl1
+Depends: libasound2t64 | libasound2, libdbus-1-3, libegl1, libfontconfig1, libgbm1, libgl1, libnss3, libxcb-cursor0, libxcb-dri3-0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xkb1, libxcomposite1, libxdamage1, libxkbcommon-x11-0, libxkbfile1, libxrandr2, libxtst6
 Description: Paper reader and library
  Read research papers with a card for every cited work in the margin,
  take notes, and keep everything in a folder of your own.
 END
+# Ubuntu 24.04 and later let only programs with an AppArmor profile use the sandbox that Qt's browser runs
+# web pages in; older ones do not know such profiles
+cat > "$P/opt/paper-lib/apparmor-profile" <<END
+abi <abi/4.0>,
+include <tunables/global>
+profile paper-lib /opt/paper-lib/{paper-lib,_internal/PySide6/Qt/libexec/QtWebEngineProcess} flags=(unconfined) {
+  userns,
+  include if exists <local/paper-lib>
+}
+END
+cat > "$P/DEBIAN/postinst" <<'END'
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && [ -e /etc/apparmor.d/abi/4.0 ]; then
+  cp /opt/paper-lib/apparmor-profile /etc/apparmor.d/paper-lib
+  if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser > /dev/null; then
+    apparmor_parser -r -T -W /etc/apparmor.d/paper-lib || true
+  fi
+fi
+END
+cat > "$P/DEBIAN/prerm" <<'END'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -e /etc/apparmor.d/paper-lib ]; then
+  if command -v apparmor_parser > /dev/null; then apparmor_parser -R /etc/apparmor.d/paper-lib 2> /dev/null || true; fi
+  rm -f /etc/apparmor.d/paper-lib
+fi
+END
 chmod -R u+rwX,go+rX,go-w "$P"
+chmod 755 "$P/DEBIAN/postinst" "$P/DEBIAN/prerm"
 dpkg-deb --root-owner-group --build "$P" "dist/Paper-Lib-$V-ubuntu.deb"
