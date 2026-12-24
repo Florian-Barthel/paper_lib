@@ -17,6 +17,10 @@ a = Analysis(
     # come along with PyMuPDF (its layout models) but are not used
     excludes=["numpy", "onnxruntime", "networkx", "pymupdf4llm", "pymupdf.layout", "tkinter", "flatbuffers"],
 )
+if not (WIN or MAC):
+    # these belong to the system's graphics drivers: a copy from the (older) Ubuntu of the build does not fit
+    # the drivers of a newer one. The package asks for them (linux.sh)
+    a.binaries = [b for b in a.binaries if not Path(b[0]).name.startswith(("libgbm.so", "libstdc++.so", "libgcc_s.so"))]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, exclude_binaries=True, name="Paper Lib" if WIN or MAC else "paper-lib", console=False,
           icon=str(ROOT / "packaging" / ("icon.icns" if MAC else "icon.ico")))

@@ -30,7 +30,7 @@ Maintainer: Paper Lib <paper-lib@users.noreply.github.com>
 Homepage: https://github.com/Florian-Barthel/paper_lib
 Section: science
 Priority: optional
-Depends: libasound2t64 | libasound2, libdbus-1-3, libegl1, libfontconfig1, libgbm1, libgl1, libnss3, libxcb-cursor0, libxcb-dri3-0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xkb1, libxcomposite1, libxdamage1, libxkbcommon-x11-0, libxkbfile1, libxrandr2, libxtst6
+Depends: libasound2t64 | libasound2, libdbus-1-3, libdrm2, libegl1, libfontconfig1, libgbm1, libgcc-s1, libgl1, libnss3, libstdc++6, libwayland-client0, libwayland-cursor0, libwayland-egl1, libwayland-server0, libxcb-cursor0, libxcb-dri3-0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xkb1, libxcb1, libxcomposite1, libxdamage1, libxkbcommon-x11-0, libxkbfile1, libxrandr2, libxtst6
 Description: Paper reader and library
  Read research papers with a card for every cited work in the margin,
  take notes, and keep everything in a folder of your own.
