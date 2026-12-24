@@ -449,12 +449,9 @@ function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
   const at = (c) => [(cx0 + c.x) * P.w + g2 - left, (cy0 + c.y) * P.h + g2 - top];
   let cards = "";
   if (node.ownBox) cards = "";                                     // (drawn in its box)
-  else if (node.cards.length && LIB.tiles && !node.own)
+  else if (node.cards.length && LIB.tiles)          // Tiles: one grid filling its cells (a papers' box too)
     cards = fmapTilesHtml(node.cards, off.x * P.w + g2 - m, off.y * P.h + g2 - m, cols * P.w - FMAP.G, rows * P.h - FMAP.G);
-  else if (node.cards.length && LIB.tiles) {
-    const { font, capH } = fmapTileCaption(card.h);
-    cards = node.cards.map((p, i) => fmapTileCellHtml(p, ...at(cells[i]), card.w, card.h, font, capH)).join("");
-  } else cards = node.cards.map((p, i) => fmapCardHtml(p, ...at(cells[i]), card)).join("");
+  else cards = node.cards.map((p, i) => fmapCardHtml(p, ...at(cells[i]), card)).join("");
   if (node.own)                                                     // a folder's own papers, in a box of their own
     return `<div class="fmap-folder fmap-ownf" data-folder="${esc(node.id)}" style="left:${left - ox}px;top:${top - oy}px;width:${W}px;height:${H}px;z-index:${r.z || 0}">
       ${cards}
