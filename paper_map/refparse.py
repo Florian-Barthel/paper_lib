@@ -12,7 +12,7 @@ import unicodedata
 
 from .venues import venue_from_text
 
-ARXIV_RE = re.compile(r"(?:arxiv[^0-9]{0,25}?|abs/)(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
+ARXIV_RE = re.compile(r"(?:arxiv[^0-9]{0,25}?|abs/)(\d{4}\.\s?\d{4,5})(?:v\d+)?", re.I)      # (a space: broken at a line end)
 YEAR_RE = re.compile(r"(?<!\d)(19\d\d|20[0-4]\d)[a-z]?(?!\d)")
 PARTICLES = {"van", "von", "der", "den", "de", "del", "della", "di", "da", "le", "la", "du", "dos", "ter", "ten"}
 
@@ -57,6 +57,13 @@ def join_hyphenated(left: str, right: str, vocab: set[str] | None = None) -> str
     return left + ("-" if hyphen else "") + right
 
 
+def join_accents(s: str) -> str:
+    # LaTeX PDFs often draw accents as a separate spacing glyph before the letter: "Doll\u00b4ar"
+    # (in normalised text the glyph is a space with the accent on it)
+    s = re.sub(r" ([\u0300-\u030c\u0327])\s?([A-Za-z\u0131])", lambda m: ("i" if m.group(2) == "\u0131" else m.group(2)) + m.group(1), s)
+    return unicodedata.normalize("NFC", s)
+
+
 def clean(s: str) -> str:
     # LaTeX PDFs often draw accents as a separate spacing glyph before the letter: "Doll\u00b4ar"
     s = re.sub(r"([\u00b4`\u00a8\u02dc~\u02c6^\u02da\u00b8\u02c7])\s?([A-Za-z\u0131])",
@@ -68,7 +75,7 @@ def clean(s: str) -> str:
 
 
 def strip_label(s: str) -> tuple[str | None, str]:
-    m = re.match(r"^\s*\[(\d+|[A-Za-z][\w+\-]*\d{2}[a-z]?)\]\s*", s)
+    m = re.match(r"^\s*\[(\d+|[A-Za-z][\w+\-]*\d{2}[a-z]?|\d?[a-z]{2,4}|[A-Z][a-z]{2,4})\]\s*", s)      # "[12]", "[Goo+14]", "[3db]", "[Stya]"
     if m:
         return m.group(1), s[m.end():]
     m = re.match(r"^\s*(\d{1,3})\.\s+(?=[A-ZÀ-ɏ])", s)
@@ -118,7 +125,7 @@ def _split_authors_title(body: str) -> tuple[str, str, str]:
     ym = re.match(r"\(?(?:19|20)\d\d[a-z]?\)?[.,:]\s+", rest)
     if ym:
         rest = rest[ym.end():]
-    tm = re.search(r"(?<=[^\W_]{2})[.?!]\s+(?=[A-Z(]|In\b|\d{4}|arXiv|abs/|preprint|pp\.|vol|https?://|www\.)", rest)
+    tm = re.search(r"(?:(?<=[^\W_]{2})|(?<=[^\W_]\)))[.?!]\s+(?=[A-Z(]|In\b|\d{4}|arXiv|abs/|preprint|pp\.|vol|https?://|www\.)", rest)
     if tm:
         title = rest[: tm.start() + 1]
         if title.endswith("."):
@@ -147,14 +154,27 @@ def first_author_surname(authors: str) -> str | None:
     return " ".join(sur).strip(".,*")
 
 
+# not the year of a paper: the number of a preprint (1912.04958), the day a web page was looked at
+_NOT_YEAR_RE = re.compile(r"(?<!\d)\d{4}\s?\.\s?\d{4,5}(?!\d)|\(?(?:visited|accessed|retrieved)\b(?: on)?:?[^)]{0,24}?\d{4}[-/\d]*\)?|\bdoi\W{0,3}10\.\S+(?<=\.)\s?\d+|\bdoi\W{0,3}10\.\S+", re.I)
+
+
+def _years(text: str) -> list[str]:
+    return YEAR_RE.findall(_NOT_YEAR_RE.sub(" ", text or ""))
+
+
 def parse_reference(raw: str) -> dict:
     raw = clean(raw)
     label, body = strip_label(raw)
     authors, title, rest = _split_authors_title(body)
     title = re.sub(r"\s*\((?:19|20)\d\d[a-z]?\)$", "", title.strip(" .,")).strip(" .,")
+    if re.match(r"https?:", title) and len(authors) >= 8:       # a web page: "StyleGAN implementation. https://..."
+        # ("Wu, Y., and Girshick, R. Detectron2. https://...": the title follows the last initial)
+        am = re.match(r"(.*,\s*(?:[^\W\d_]\.-?\s?)+)\s*((?!and\b|et al)[^\W_][^.]{3,}.*)$", authors)
+        authors, title = (am.group(1).strip(), am.group(2)) if am else ("", authors)
+        title = re.sub(r",?\s*(?:19|20)\d\d$", "", title.strip(" .,"))
     if len(title) < 8 or len(title) > 330:
         title = None
-    years = YEAR_RE.findall(rest or body) or YEAR_RE.findall(body)
+    years = _years(rest) or _years(body) or YEAR_RE.findall(rest or body) or YEAR_RE.findall(body)
     year = int(years[-1]) if years else None
     am = ARXIV_RE.search(body)
     venue = venue_from_text(rest) if rest else None
@@ -170,5 +190,5 @@ def parse_reference(raw: str) -> dict:
         "first_author": first_author_surname(authors) if authors else None,
         "year": year,
         "venue": venue,
-        "arxiv": am.group(1) if am else None,
+        "arxiv": re.sub(r"\s", "", am.group(1)) if am else None,
     }

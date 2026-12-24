@@ -18,13 +18,14 @@ from dataclasses import dataclass, field
 
 import pymupdf
 
-from .refparse import clean, join_hyphenated, parse_reference, strip_label
+from .refparse import clean, join_accents, join_hyphenated, parse_reference, strip_label
 
 BOLD_FONT_RE = re.compile(r"bold|medi|semibold|black|heavy|cmbx|cmb\b|\.b\b|-b\b|demi", re.I)
 # heading titles start with a letter, or with something like "3D" / "2D"
-NUM_HEAD_RE = re.compile(r"^((?:\d{1,2})(?:\.\d{1,2}){0,3})\.?\s+((?:[A-Za-zÀ-ɏ]|\d{1,2}[A-Z]).{1,90})$")
+NUM_HEAD_RE = re.compile(r"^((?:\d{1,2})(?:\.\d{1,2}){0,3})\.?\s+((?:[A-Za-zÀ-ɏ]|\d{1,2}[A-Z]|\d{1,3}°).{1,90})$")
 # appendix headings: "A", "A.1", and supplementary sections numbered on from the paper's: "S7", "S10"
 APPX_HEAD_RE = re.compile(r"^([A-Z]\d{0,2}(?:\.\d{1,2}){0,3})\.?\s+([A-ZÀ-ɏ].{1,90})$")
+ALPHA_LABEL_RE = re.compile(r"^\[[A-Za-z][\w+\-]*\d{2}[a-z]?\]")      # "[Goo+14]"
 UNNUMBERED = {
     "abstract", "introduction", "related work", "related works", "conclusion", "conclusions",
     "discussion", "acknowledgements", "acknowledgments", "acknowledgement", "acknowledgment",
@@ -33,6 +34,7 @@ UNNUMBERED = {
     "broader impact", "broader impacts", "ethics statement", "reproducibility statement",
     "impact statement", "author contributions", "method", "methods", "experiments",
     "results", "conclusion and future work", "limitations and future work",
+    "list of figures", "list of tables",
 }
 REF_HEADS = {"references", "bibliography", "literature cited", "reference"}
 
@@ -133,6 +135,13 @@ def _extract_lines(doc: pymupdf.Document, numbers: list | None = None) -> list[L
         return None
     rep = Counter(k for ln in lines if (k := _mkey(ln)))
     lines = [ln for ln in lines if not ((k := _mkey(ln)) and rep[k] >= 3)]
+    # ... or the heading of a section, repeated at the top of its later pages (theses, books)
+    def _hkey(ln: Line) -> str:
+        return re.sub(r"^[\d.]+\s+", "", ln.text.strip().lower())
+    heads = {_hkey(ln): ln.page for ln in reversed(lines)
+             if ln.bold and len(ln.text) >= 6 and ln.rect.y0 >= 0.08 * doc[ln.page].rect.height}
+    lines = [ln for ln in lines if not (ln.rect.y1 < 0.08 * doc[ln.page].rect.height
+                                        and heads.get(_hkey(ln), ln.page) < ln.page)]
     # a short bold line ending in "." or ":" right before normal text is a paragraph heading
     for a, b in zip(lines, lines[1:]):
         if (a.bold and not b.bold and not a.lead and a.text.endswith((".", ":")) and 3 <= len(a.text) <= 80
@@ -218,14 +227,47 @@ def _norm_head(t: str) -> str:
     return re.sub(r"\s+", " ", t)
 
 
+_CONTENTS = {"contents", "table of contents", "inhaltsverzeichnis", "inhalt"}
+_ENTRY_RE = re.compile(r"(?:\. ?){4,}|[.…]{4,}")                 # the dots that lead to an entry's page number
+_PAGE_NO_RE = re.compile(r"(?:\d{1,3}|[ivxlc]{1,7})")
+
+
+def _contents_lines(lines: list[Line], body: float) -> set[int]:
+    """The lines of the table of contents. Its entries look like headings ("Bibliography", in bold), but
+    the sections are elsewhere."""
+    out: set[int] = set()
+    for n, ln in enumerate(lines):
+        if n in out or _norm_head(ln.text).lower() not in _CONTENTS or not (ln.bold or ln.max_size >= body + 0.9):
+            continue
+        last, entries = n, 0
+        for i in range(n + 1, len(lines)):
+            a = lines[i]
+            if i - last > 6 or a.page - lines[last].page > 1:
+                break
+            # an entry: dots, or its page number at the end of the row (often a line of its own)
+            row = lines[i - 1]
+            number = (_PAGE_NO_RE.fullmatch(a.text) and row.page == a.page
+                      and abs(row.rect.y0 - a.rect.y0) < 3 and a.rect.x0 > row.rect.x1)
+            if _ENTRY_RE.search(a.text) or number:
+                last, entries = i, entries + 1
+        # the last entries, when their page numbers were not read
+        while last + 1 < len(lines) and lines[last + 1].page == lines[last].page and (
+                _norm_head(lines[last + 1].text).lower() in REF_HEADS | {"list of figures", "list of tables"}):
+            last += 1
+        if entries >= 4:
+            out.update(range(n, last + 1))
+    return out
+
+
 def _detect_sections(lines: list[Line], body: float) -> tuple[list[Section], int | None]:
+    contents = _contents_lines(lines, body)
     sections: list[Section] = []
     ref_idx = None
     cur_top = 0
     after_refs = False
     for ln in lines:
         t = _norm_head(ln.text)
-        if len(t) > 100 or len(t) < 3:
+        if len(t) > 100 or len(t) < 3 or ln.idx in contents:
             continue
         # small caps headings ("R EFERENCES") have a large first letter only
         emph = ln.bold or ln.size >= body + 0.9 or (ln.max_size >= body + 1.5 and ln.size >= body - 1.0)
@@ -258,6 +300,8 @@ def _detect_sections(lines: list[Line], body: float) -> tuple[list[Section], int
                 continue
             if re.search(r"\.\s+[a-z]", title):  # run-in paragraph, not a heading
                 continue
+            if title.endswith("-") and num.isdigit() and (title.count("(") > title.count(")") or re.search(r"[^\W\d_)]{2,}\)?\.\s+[A-Z]", title)):
+                continue                       # a sentence of a numbered list, broken at the line's end
             parts = num.split(".")
             level = len(parts)
             if not after_refs:
@@ -267,8 +311,12 @@ def _detect_sections(lines: list[Line], body: float) -> tuple[list[Section], int
                         continue
                     cur_top = top
                 else:
+                    if top == cur_top + 1 and set(parts[1:]) == {"1"}:
+                        cur_top = top              # the chapter's own heading was not recognised
                     if top != cur_top:
                         continue
+                    if any(s.num == num and s.title.lower()[:12] == title.lower()[:12] for s in sections):
+                        continue                   # repeated at the top of a later page
             if title.isupper():
                 title = " ".join(w if any(c.isdigit() for c in w) else w.capitalize() for w in title.split())
             sections.append(Section(f"s{len(sections)}", num, title, level, None, ln.idx, after_refs))
@@ -276,6 +324,8 @@ def _detect_sections(lines: list[Line], body: float) -> tuple[list[Section], int
         if low in UNNUMBERED and (ln.max_size >= body - 0.2):
             sections.append(Section(f"s{len(sections)}", "", t.title() if t.isupper() else t, 1,
                                     None, ln.idx, after_refs))
+    for s in sections:
+        s.title = re.sub(r"\s+", " ", join_accents(s.title))
     # parents
     stack: list[Section] = []
     for s in sections:
@@ -317,7 +367,37 @@ def _paper_title(doc: pymupdf.Document, lines: list[Line]) -> str:
         return "Untitled paper"
     big = max(ln.size for ln in first)
     parts = [ln.text for ln in first if ln.size >= big - 0.3]
-    return clean(" ".join(parts))[:250]
+    title = clean(" ".join(parts))[:250]
+    return (_thesis_title(doc, lines) or title) if _INSTITUTION_RE.search(title) else title
+
+
+_INSTITUTION_RE = re.compile(r"\b(universit\w*|institut\w*|hochschule|fakult\w+|faculty|department|college|polytechnic)\b", re.I)
+_THESIS_RE = re.compile(r"\b(?:(?:master|bachelor|diplom|doktor|seminar)\W?s?\W?(?:thesis|arbeit)|(?:ph\.?\s?d\.?|doctoral)\s+thesis"
+                        r"|thesis|dissertation)\b", re.I)
+
+
+def _thesis_title(doc: pymupdf.Document, lines: list[Line]) -> str | None:
+    """The title on a thesis' first page, where the university is often printed larger: the largest text
+    that is neither the university nor "Master Thesis", up to a wider gap (the author's name follows)."""
+    page = [ln for ln in lines if ln.page == 0 and re.search(r"[^\W\d_]{2}", ln.text)]
+    if not any(_THESIS_RE.search(ln.text) for ln in page):
+        return None
+    rest = [ln for ln in page if ln.size >= 5 and not _INSTITUTION_RE.search(clean(ln.text))
+            and not _THESIS_RE.fullmatch(clean(ln.text))]
+    if not rest:
+        return None
+    big = max(ln.size for ln in rest)
+    title: list[Line] = []
+    for ln in rest:
+        if ln.size < big - 0.3:
+            if title:
+                break
+            continue
+        if title and (ln.rect.y0 - title[-1].rect.y0 > 1.6 * ln.size or ln.bold != title[0].bold):
+            break
+        title.append(ln)
+    out = clean(" ".join(ln.text for ln in title))[:250]
+    return out if len(out) >= 8 else None
 
 
 # --------------------------------------------------------------------------- section text / contexts
@@ -516,6 +596,8 @@ def _split_entries_text(rlines: list[Line]) -> list[list[Line]]:
     if not rlines:
         return []
     starts_br = [i for i, ln in enumerate(rlines) if re.match(r"^\[\d+\]", ln.text)]
+    if len(starts_br) < 3:                     # "[Goo+14]"
+        starts_br = [i for i, ln in enumerate(rlines) if ALPHA_LABEL_RE.match(ln.text)]
     if len(starts_br) >= 3:
         return _cut(rlines, starts_br)
     # LNCS: "12. Author, A.: ..." sequential numbers
@@ -828,7 +910,8 @@ def _parse_with_text(lines, rlines, stext, ref_idx, sections):
         ref["idx"] = len(references)
         references.append(ref)
     numeric = sum(1 for r in references if r["label"] and r["label"].isdigit()) > 0.6 * max(1, len(references))
-    if not numeric:
+    alpha = sum(1 for r in references if r["label"] and not r["label"].isdigit()) > 0.6 * max(1, len(references))
+    if not numeric and not alpha:
         for i, r in enumerate(references):
             r["label"] = str(i + 1)
     body_sections = {s.id for s in sections if s.line_idx < ref_idx} | {None}
@@ -845,6 +928,18 @@ def _parse_with_text(lines, rlines, stext, ref_idx, sections):
                 gid += 1
                 for n in _expand_numeric(m.group(1)):
                     ri = by_label.get(n)
+                    if ri is None or (ri, sec, m.start()) in seen:
+                        continue
+                    seen.add((ri, sec, m.start()))
+                    citations.append({"ref": ri, "section": sec, "para": stext.para_at(sec, m.start()),
+                                      "context": stext.context(sec, m.start()), "group": gid,
+                                      **_where(stext, sec, m.start())})
+        elif alpha:                          # "[Goo+14; KLA19]"
+            by_label = {r["label"]: r["idx"] for r in references if r["label"]}
+            for m in re.finditer(r"\[([^\[\]]{2,160})\]", txt):
+                gid += 1
+                for lab in re.split(r"[,;]", m.group(1)):
+                    ri = by_label.get(re.sub(r"\s+", "", lab))
                     if ri is None or (ri, sec, m.start()) in seen:
                         continue
                     seen.add((ri, sec, m.start()))
