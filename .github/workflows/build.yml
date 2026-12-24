@@ -1,0 +1,82 @@
+# The desktop app for Windows, Ubuntu and macOS. Started by hand (Actions > Build the app > Run workflow) it
+# leaves the three downloads on the run's page; for a tag such as v0.2.0 it also makes a draft release of them.
+name: Build the app
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Version
+        run: |
+          V=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' paper_map/__init__.py)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$V" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match version $V in paper_map/__init__.py"; exit 1
+          fi
+          echo "V=$V" >> "$GITHUB_ENV"
+      - name: Libraries for the window (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy libegl1 libgl1 libnss3 libxkbcommon-x11-0 libxcb-cursor0 libxcomposite1 libxdamage1 libxrandr2 xvfb
+      - name: Build
+        run: uv run --python 3.12 --group build pyinstaller packaging/paper-lib.spec --noconfirm --log-level WARN
+      - name: Test the built app
+        run: |
+          export PAPER_MAP_CACHE="$RUNNER_TEMP/check"
+          case "$RUNNER_OS" in
+            Windows) "dist/Paper Lib/Paper Lib.exe" --check ;;
+            macOS) "dist/Paper Lib.app/Contents/MacOS/Paper Lib" --check ;;
+            Linux) "dist/Paper Lib/paper-lib" --check ;;
+          esac
+      - name: Test its window (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          export PAPER_MAP_CACHE="$RUNNER_TEMP/window"
+          xvfb-run -a "dist/Paper Lib/paper-lib" & sleep 20
+          curl -sf http://127.0.0.1:8766/api/settings | grep -q version
+          curl -sf -X POST http://127.0.0.1:8766/api/app/show | grep -q ok
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc /Qp "/DVersion=$env:V" packaging\windows.iss
+      - name: Package (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sh packaging/linux.sh "$V"
+      - name: Disk image (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p build/dmg && cp -R "dist/Paper Lib.app" build/dmg/ && ln -s /Applications build/dmg/Applications
+          hdiutil create -volname "Paper Lib" -srcfolder build/dmg -format UDZO "dist/Paper-Lib-$V-mac-$(uname -m).dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paper-Lib-${{ runner.os }}
+          path: dist/Paper-Lib-*
+          if-no-files-found: error
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --draft --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

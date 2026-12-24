@@ -4,13 +4,34 @@
 const MAP = {
   view: null,              // {x, y, k}: pan and zoom of the view shown
   views: {},               // view name -> its pan and zoom
+  drawnK: 1,               // the zoom at which the picture shown was drawn
 };
 
+// The browser keeps the map as a finished picture (backface-visibility on .map-world, in style.css) and only
+// moves it while panning: drawing hundreds of cards anew is slow, most of all zoomed far out. While zooming
+// it scales that picture too (will-change); the map is drawn anew, sharp, when it rests, or when the zoom has
+// gone far from the one the picture was drawn at.
 function mapApplyView() {
   const w = $("#lib-body .map-world");
   if (!w) return;
-  w.style.transform = `translate(${MAP.view.x}px, ${MAP.view.y}px) scale(${MAP.view.k})`;
-  w.style.setProperty("--k", MAP.view.k);            // for what keeps its size on screen (a folder's resize edges)
+  const { x, y, k } = MAP.view;
+  const place = (px, py) => { w.style.transform = `translate(${px}px, ${py}px) scale(${k})`; };
+  // --k is for what keeps its size on screen (a folder's resize corner, the marks on covered folders).
+  // Changing it restyles every element on the map, so it waits until the map rests too.
+  const rest = () => {
+    w.style.willChange = "";
+    w.style.setProperty("--k", k);
+    MAP.drawnK = k;
+    place(Math.round(x), Math.round(y));          // whole pixels: the picture is shown exactly as drawn
+  };
+  clearTimeout(MAP.restTimer);
+  const was = w.style.getPropertyValue("--k");
+  if (!was) { rest(); return; }
+  if (was === String(k) && !w.style.willChange) { place(Math.round(x), Math.round(y)); return; }     // a pan
+  if (k < MAP.drawnK / 1.8 || k > MAP.drawnK * 2.5) { w.style.willChange = ""; MAP.drawnK = k; }
+  else w.style.willChange = "transform";
+  place(x, y);
+  MAP.restTimer = setTimeout(rest, 180);
 }
 
 function mapFit() {

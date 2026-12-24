@@ -10,3 +10,7 @@ __pycache__/
 # local tool settings
 .claude/
 .env
+
+# the desktop app, built (packaging/)
+build/
+dist/

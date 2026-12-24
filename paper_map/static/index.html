@@ -105,6 +105,10 @@
   <main id="settings-page" class="page" hidden>
     <div class="st-wrap">
       <h2>Settings</h2>
+      <section id="st-welcome" class="st-card" hidden>
+        <h3>Welcome to Paper Lib</h3>
+        <p id="st-welcome-text"></p>
+      </section>
       <section class="st-card">
         <h3>Library folder</h3>
         <p>Every paper you add (a PDF, an arXiv ID or a link) is saved in this folder, with your notes, your review
@@ -115,8 +119,8 @@
           <button id="st-browse" class="btn">Browse…</button>
         </div>
         <div id="st-suggest"></div>
-        <label class="st-check"><input type="checkbox" id="st-copy" checked> Copy the papers of the current library
-          (<span id="st-papers"></span>) to the new folder</label>
+        <p id="st-info" hidden></p>
+        <label class="st-check" id="st-copy-row" hidden><input type="checkbox" id="st-copy"> <span id="st-copy-text"></span></label>
         <div class="st-row">
           <button id="st-save" class="btn primary">Use this folder</button>
           <span id="st-status"></span>
@@ -136,6 +140,10 @@
         <p>More columns keep cards closer to the line that cites them; fewer leave more room for the page. A narrow
           window scrolls sideways rather than squeezing the page. Saved in this browser.</p>
       </section>
+      <p id="st-version"></p>
+      <p id="st-license">Free software under the
+        <a href="https://github.com/Florian-Barthel/paper_lib/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0</a>,
+        without warranty · <a href="https://github.com/Florian-Barthel/paper_lib" target="_blank" rel="noopener">Source code ↗</a></p>
     </div>
   </main>
   <main id="review-page" hidden>

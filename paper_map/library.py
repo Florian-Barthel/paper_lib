@@ -22,7 +22,7 @@ paper is a PDF named after its title. The app's own data sits in one hidden-ish 
 key = first 20 hex digits of the PDF's SHA-1. A PDF moved or renamed outside the app is found again by
 its content. Moving and renaming folders in the app moves and renames them on disk.
 
-Which folder is used is a setting of this computer (.cache/settings.json), not part of the library.
+Which folder is used is a setting of this computer (settings.json, see resolver.data_dir), not part of the library.
 Every file is written to a temporary name and then renamed, so a sync client never sees half a file.
 """
 from __future__ import annotations
@@ -173,16 +173,64 @@ def root() -> Path:
     return r
 
 
-def set_root(path: str, copy_existing: bool) -> dict:
-    """Use another library folder; with copy_existing, papers of the current one are copied there
-    (papers already in the new folder are kept, so two computers' libraries merge)."""
+def _new_root(path: str) -> Path:
     new = Path(path).expanduser()
     if not new.is_absolute():
         raise ValueError("Choose a full folder path.")
     if new.exists() and not new.is_dir():
         raise ValueError("That is a file, not a folder.")
-    new.mkdir(parents=True, exist_ok=True)
+    return new
+
+
+def _size(p: Path) -> int:
+    try:
+        return p.stat().st_size
+    except OSError:
+        return 0
+
+
+def switch_info(path: str) -> dict:
+    """What using this folder as the library would mean: whether it is the current one, how many papers
+    are in it already, and how many papers (and bytes) of the current one a copy would add."""
+    new, cur = _new_root(path), root()
+    a, b = cur.resolve(), new.resolve()
+    if a == b:
+        return {"same": True, "inside": False, "papers": _existing(cur), "copy": 0, "bytes": 0, "free": None}
+    have = {d.name for d in (new / DATA / "papers").iterdir()} if _existing(new) else set()
+    src = cur / DATA / "papers"
+    add = [d for d in src.iterdir() if d.is_dir() and d.name not in have] if src.is_dir() else []
+
+    def size(d: Path) -> int:
+        i = _read(d / "paper.json", {})
+        return (sum(_size(cur / i[f]) for f in ("pdf", "supp_file") if i.get(f))
+                + sum(_size(f) for f in d.rglob("*") if f.is_file()))
+    n = sum(_parallel(size, add))
+    if add:
+        thumbs, there = cur / DATA / "thumbs", new / DATA / "thumbs"
+        known = {t.name for t in os.scandir(there)} if there.is_dir() else set()
+        n += sum(t.stat().st_size for t in os.scandir(thumbs) if t.name not in known) if thumbs.is_dir() else 0
+    at = new
+    while not at.exists() and at != at.parent:
+        at = at.parent
+    try:
+        free = shutil.disk_usage(at).free
+    except OSError:
+        free = None
+    return {"same": False, "inside": a in b.parents, "papers": len(have), "copy": len(add), "bytes": n, "free": free}
+
+
+def set_root(path: str, copy_existing: bool) -> dict:
+    """Use another library folder; with copy_existing, papers of the current one are copied there
+    (papers already in the new folder are kept, so two computers' libraries merge)."""
+    new = _new_root(path)
     old = root()
+    if old.resolve() in new.resolve().parents:
+        raise ValueError("That folder is inside the current library. Choose one outside it.")
+    if copy_existing:
+        i = switch_info(path)
+        if i["copy"] and i["free"] is not None and i["bytes"] * 1.02 > i["free"]:
+            raise ValueError("There is not enough free space for the copy.")
+    new.mkdir(parents=True, exist_ok=True)
     copied = 0
     with _lock:
         if copy_existing and old.exists() and old.resolve() != new.resolve():
@@ -197,7 +245,8 @@ def set_root(path: str, copy_existing: bool) -> dict:
 
 
 def _merge_copy(src: Path, dst: Path) -> int:
-    """Copy the papers of library src into library dst (papers dst already has are left alone)."""
+    """Copy the papers of library src into library dst (papers dst already has are left alone), with what
+    belongs to the library as a whole: folders, their places on the Map and colours, stacks, note colours."""
     n = 0
     for d in (src / DATA / "papers").iterdir() if (src / DATA / "papers").exists() else []:
         target = dst / DATA / "papers" / d.name
@@ -221,14 +270,30 @@ def _merge_copy(src: Path, dst: Path) -> int:
             dt.mkdir(parents=True, exist_ok=True)
             shutil.copy2(t, dt / t.name)
             n += 1
-    for f in src.iterdir():           # empty folders of the library
-        if f.is_dir() and not f.name.startswith("."):
-            (dst / f.name).mkdir(exist_ok=True)
+    for at, dirs, _ in os.walk(src):           # empty folders of the library, and those in folders
+        dirs[:] = [x for x in dirs if not x.startswith(".")]
+        for x in dirs:
+            (dst / Path(at).relative_to(src) / x).mkdir(parents=True, exist_ok=True)
+    for name in ("colors.json", "stacks.json", "settings.json"):       # what dst says goes first
+        a, b = _read(src / DATA / name, {}), _read(dst / DATA / name, {})
+        if isinstance(a, dict) and isinstance(b, dict) and {**a, **b} != b:
+            _write(dst / DATA / name, {**a, **b})
+    if (src / DATA / "map-layout.json").exists() and not (dst / DATA / "map-layout.json").exists():
+        shutil.copy2(src / DATA / "map-layout.json", dst / DATA / "map-layout.json")
     return n
 
 
+def _existing(p: Path) -> int:
+    """How many papers the library in this folder has; 0 if it isn't one."""
+    try:
+        return sum(1 for d in (p / DATA / "papers").iterdir() if d.is_dir())
+    except OSError:
+        return 0
+
+
 def cloud_suggestions() -> list[dict]:
-    """Cloud folders found on this computer, each with a "Paper Lib" folder inside as the suggestion."""
+    """Cloud folders found on this computer: libraries that are in them already (with their number of
+    papers), else a "Paper Lib" folder inside as the suggestion."""
     home = Path.home()
     found: list[tuple[str, Path]] = []
     for var, label in (("OneDriveConsumer", "OneDrive"), ("OneDriveCommercial", None), ("OneDrive", "OneDrive")):
@@ -247,7 +312,10 @@ def cloud_suggestions() -> list[dict]:
         try:
             if p.is_dir() and str(p).lower() not in seen:
                 seen.add(str(p).lower())
-                out.append({"name": label, "path": str(p / "Paper Lib")})
+                have = [(d, _existing(d)) for d in sorted(p.iterdir()) if (d / DATA).is_dir()]
+                out += [{"name": label, "path": str(d), "papers": n} for d, n in have if n]
+                if not any(n for _, n in have):
+                    out.append({"name": label, "path": str(p / "Paper Lib"), "papers": 0})
         except OSError:
             pass
     return out
@@ -277,6 +345,9 @@ end run
 """
 
 
+folder_dialog = None         # the desktop app's own dialog: (start folder) -> path or None
+
+
 def browse_folder(initial: str | None = None) -> str | None:
     """A native folder dialog on this computer (the app runs locally).
     It runs in its own process: the server answers requests on worker threads, and on macOS a Tk
@@ -287,6 +358,9 @@ def browse_folder(initial: str | None = None) -> str | None:
         start = start.parent
     if not start.is_dir():
         start = Path.home()
+    if folder_dialog:
+        path = folder_dialog(start)
+        return str(Path(path)) if path else None
     if sys.platform == "darwin":
         cmd = ["osascript", "-e", _MAC_DIALOG, str(start)]
     else:
@@ -1479,18 +1553,30 @@ def graph() -> dict:
 
 # ---------------------------------------------------------------------------- cited papers' cache
 
+def _poorer(new: dict | None, old: dict | None) -> bool:
+    """Whether a lookup or abstract found less than the one kept (it failed here, but not on the
+    computer that made the snapshot), so it must not replace it."""
+    new, old = new or {}, old or {}
+    if not new.get("source") or not old.get("source"):
+        return bool(old.get("source"))
+    return bool(new.get("partial")) and not old.get("partial")
+
+
 def save_cache(key: str, ref_keys: list[str]) -> None:
     """Snapshot what the local cache knows about a paper's references (lookups, abstracts, teaser
     images), so another computer can show them without looking anything up again."""
     if not (paper_dir(key) / "paper.json").exists():
         return
     entries = _read(paper_dir(key) / "cache.json", {})
+    before = json.dumps(entries, sort_keys=True)
     thumbs = root() / DATA / "thumbs"
+    kinds = ("meta", "abs", "nothumb")
+    here = resolver.CACHE.get_many(f"{kind}:{rk}" for rk in ref_keys for kind in kinds)
     for rk in ref_keys:
         e = entries.get(rk, {})
-        for kind in ("meta", "abs", "nothumb"):
-            v = resolver.CACHE.get(f"{kind}:{rk}")
-            if v is not None:
+        for kind in kinds:
+            v = here.get(f"{kind}:{rk}")
+            if v is not None and not (kind != "nothumb" and _poorer(v, e.get(kind))):
                 e[kind] = v
         t = resolver.thumb_path(rk)
         if t.exists() and not (thumbs / t.name).exists():
@@ -1500,7 +1586,8 @@ def save_cache(key: str, ref_keys: list[str]) -> None:
                 pass
         if e:
             entries[rk] = e
-    _write(paper_dir(key) / "cache.json", entries)
+    if json.dumps(entries, sort_keys=True) != before:
+        _write(paper_dir(key) / "cache.json", entries)
 
 
 def load_cache(key: str) -> int:

@@ -4,8 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 import threading
 
+import httpx
 import pymupdf
 import time
 import traceback
@@ -20,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import abstracts, library, papermeta, resolver, venues
+from . import __version__, abstracts, library, papermeta, resolver, venues
 from .pdfparse import parse_pdf
 from .html_teaser import teaser_from_html
 from .teaser import extract_teaser, teaser_from_box
@@ -637,9 +639,25 @@ def _cited(job_id: str, idx: int):
     return job, ref, ref["parsed"], resolver.ref_key(ref["parsed"])
 
 
+def _cited_file(key: str) -> Path:
+    return PDF_DIR / (hashlib.sha1(key.encode()).hexdigest() + ".pdf")
+
+
+def _drop_cited(key: str | None, pkey: str) -> None:
+    """The library has the paper now: the downloaded copy in the cache isn't needed any more."""
+    if not key:
+        return
+    path = _cited_file(key)
+    try:
+        if path.exists() and library.has(pkey) and library.pdf(pkey) == path.read_bytes():
+            path.unlink()
+    except OSError:
+        pass                    # (in use: it just stays)
+
+
 def _cited_pdf(parsed: dict, key: str) -> bytes:
-    """A cited paper's PDF (downloaded once and kept in the cache)."""
-    path = PDF_DIR / (hashlib.sha1(key.encode()).hexdigest() + ".pdf")
+    """A cited paper's PDF (downloaded once and kept in the cache until the paper is in the library)."""
+    path = _cited_file(key)
     if path.exists():
         return path.read_bytes()
     meta = resolver.cached(parsed) or resolver.resolve(parsed)
@@ -661,7 +679,12 @@ def open_cited(job_id: str, idx: int):
     with _open_lock:
         if OPENED.get(key) in JOBS and JOBS[OPENED[key]].status != "error":
             return {"id": OPENED[key]}
-    data = _cited_pdf(parsed, key)
+    found = _in_library(ref, parsed, key)          # your own copy, with your notes, if you have it
+    try:
+        data = library.pdf(found) if found else None
+    except OSError:
+        data = None
+    data = data or _cited_pdf(parsed, key)
     name = (ref.get("display") or {}).get("title") or parsed.get("title") or "paper.pdf"
     out = _start(name, data, source=", ".join(filter(None, [parsed.get("title"), "cited paper"])))
     new = JOBS[out["id"]]
@@ -734,6 +757,7 @@ def save_cited(job_id: str, idx: int, folder: str = ""):
         pages = None
     library.update(pkey, title=title, pages=pages)
     threading.Thread(target=library.fill_meta, args=(pkey, data, title, _known(ref)), daemon=True).start()
+    _drop_cited(key, pkey)
     return {"key": pkey, "new": new}
 
 
@@ -872,6 +896,7 @@ def _keep(job: Job) -> bool:
         threading.Thread(target=library.fill_meta, args=(job.key, job.pdf, job.paper.get("title"), job.known),
                          daemon=True).start()
         _snapshot_soon(job)
+        _drop_cited(job.ref_key, job.key)
     return True
 
 
@@ -1281,13 +1306,44 @@ def put_prefs(body: dict):
 def get_settings():
     lib = library.listing()
     return {"library_dir": str(library.root()), "default_dir": str(library.DEFAULT_ROOT),
-            "papers": len(lib["papers"]), "suggestions": library.cloud_suggestions()}
+            "papers": len(lib["papers"]), "suggestions": library.cloud_suggestions(), "version": __version__,
+            "first_run": not library.settings().get("library_dir") and not lib["papers"]}
+
+
+RELEASES = "https://github.com/Florian-Barthel/paper_lib/releases"
+_latest: dict = {}
+
+
+@app.get("/api/app/update")
+def get_update():
+    """Whether a newer version is on GitHub (asked once per start, when the settings are opened)."""
+    if not getattr(sys, "frozen", False):
+        return {"newer": None}               # run from the code: git pull
+    if "tag" not in _latest:
+        try:
+            r = httpx.get("https://api.github.com/repos/Florian-Barthel/paper_lib/releases/latest", timeout=8,
+                          headers={"User-Agent": "paper-lib"})
+            _latest["tag"] = r.json().get("tag_name") if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError):
+            return {"newer": None}
+    nums = lambda v: [int(n) for n in re.findall(r"\d+", v or "")]
+    tag = _latest["tag"]
+    return {"newer": tag.lstrip("v") if tag and nums(tag) > nums(__version__) else None, "url": RELEASES}
 
 
 @app.post("/api/settings")
 def post_settings(body: dict):
     try:
         return library.set_root(str(body.get("library_dir") or ""), bool(body.get("copy", True)))
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/settings/check")
+def check_settings(body: dict):
+    """What switching to a folder would mean (shown before it is done)."""
+    try:
+        return library.switch_info(str(body.get("library_dir") or ""))
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e))
 

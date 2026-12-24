@@ -36,7 +36,12 @@ saved with a small teaser thumbnail.
 
 ## Install
 
-You need **git** and **[uv](https://docs.astral.sh/uv/)**. uv installs Python and all dependencies by itself.
+**As an app:** downloads for Windows, Ubuntu and macOS (Apple silicon) will be on the
+[releases page](https://github.com/Florian-Barthel/paper_lib/releases). They are not signed, so the system warns you
+the first time: on Windows click *More info*, then *Run anyway*; on macOS open *System Settings > Privacy & Security*
+and click *Open Anyway*.
+
+**From the code:** you need **git** and **[uv](https://docs.astral.sh/uv/)**. uv installs Python and all dependencies by itself.
 
 1. Install uv (once), then open a new terminal:
 
@@ -64,7 +69,13 @@ computers in your network; there is no login, so only on networks you trust). To
 cloud folder (OneDrive, iCloud Drive, Dropbox, Google Drive): your papers, notes, reviews and reading list are saved
 there, and your cloud syncs them. Install Paper Lib on another computer, point it to the same folder, and you
 continue where you left off. Until you choose one, the library is in `.cache/library`. Lookups of cited papers are
-cached in `.cache`, so a paper opens instantly the second time.
+cached in `.cache`, so a paper opens instantly the second time. (The installed app keeps these in your app data folder
+instead: `%LOCALAPPDATA%\Paper Lib`, `~/Library/Application Support/Paper Lib` or `~/.local/share/paper-lib`.)
+
+**Building the app.** `uv run --group desktop python -m paper_map.desktop` runs it in its own window, and
+`uv run --group build pyinstaller packaging/paper-lib.spec --noconfirm` bundles it for the system you are on, into
+`dist/Paper Lib`. On GitHub, *Actions > Build the app* makes the installers for all three systems. For a release, set
+the version in `paper_map/__init__.py` and `pyproject.toml` and push a tag such as `v0.2.0`.
 
 ## Using it
 
@@ -169,3 +180,11 @@ $env:OPENALEX_API_KEY = "<your OpenAlex API key>"
 - Scanned PDFs (no text layer) are not supported.
 - Some cited works (books, old or paywalled papers) have no open PDF, so their card shows the title instead of an image.
 - Section detection relies on numbered headings, which is standard for these venues.
+
+## License
+
+Copyright (C) 2026 Florian Barthel. Paper Lib is free software under the [GNU AGPL-3.0](LICENSE): you may use, change
+and share it, and whoever passes it on, or runs a changed version as a service for others, has to offer its source code
+under the same license. It comes without any warranty. The PDFs are read with
+[PyMuPDF](https://pymupdf.readthedocs.io), also under the AGPL-3.0. Your papers and notes are yours; the license is
+about the app only.

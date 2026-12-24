@@ -208,7 +208,9 @@ function groupColors(ids) {
   return out;
 }
 
-async function renderLibrary() {
+// refresh: what is shown was just drawn from LIB.data (another view chosen), so it is drawn again only if
+// the library has changed since it was read
+async function renderLibrary({ refresh = false } = {}) {
   const box = $("#lib-body");
   // never rebuild the list under the user's hands: a drag would lose its card (and be cancelled), a
   // rename or an open menu would close, a paper just moved on the Map would jump back while its file is
@@ -232,8 +234,9 @@ async function renderLibrary() {
     return;
   }
   if (busy()) { later(); return; }
+  const same = refresh && LIB.data && JSON.stringify(LIB.data) === JSON.stringify(data);
   LIB.data = data;
-  const { papers, folders, root } = LIB.data;
+  const { root } = LIB.data;
   // the conference tags as the library keeps them (read once per library, so a read that was on its way
   // while the switch was used does not switch it back)
   if (LIB.venuesRoot !== root) {
@@ -241,12 +244,19 @@ async function renderLibrary() {
     LIB.venuesRoot = root;
     paintVenues();
   }
-  applyLibView();
   // venue and authors of papers saved before they were kept are being found: show them when ready
   clearTimeout(LIB.pendingTimer);
   if (LIB.data.pending && (LIB.pendingTries = (LIB.pendingTries || 0) + 1) < 20) {
     LIB.pendingTimer = setTimeout(() => { if (LIB.page === "library") renderLibrary(); }, 4000);
   } else if (!LIB.data.pending) LIB.pendingTries = 0;
+  if (!same) paintLibrary();
+}
+
+// the library as it was last read, in the view chosen
+function paintLibrary() {
+  const box = $("#lib-body");
+  const { papers, folders, root } = LIB.data;
+  applyLibView();
   $("#lib-count").textContent = papers.length === 1 ? "1 paper" : `${papers.length} papers`;
   $("#lib-root").textContent = root;
   if (LIB.view === "list") { renderFileList(); return; }
@@ -680,8 +690,12 @@ function setupLibrary() {
     const was = LIB[key];
     LIB[key] = b.dataset.v;
     try { localStorage.setItem(store, b.dataset.v); } catch { /* private */ }
-    applyLibView();
-    if (key === "view" && was !== b.dataset.v) renderLibrary();
+    if (key !== "view" || was === b.dataset.v || !LIB.data) applyLibView();
+    if (key !== "view" || was === b.dataset.v) return;
+    // at once from what is known; the library is read again behind it (it can take a second or more)
+    const known = !!LIB.data;
+    if (known) paintLibrary();
+    renderLibrary({ refresh: known });
   });
   seg("#lib-view", "view", "paper-map-lib-view");
   setupMap();
@@ -723,14 +737,70 @@ async function renderSettings() {
     const s = await (await fetch("/api/settings")).json();
     $("#st-dir").value = s.library_dir;
     $("#st-current").textContent = s.library_dir + (s.library_dir === s.default_dir ? "  (inside the app's folder, on this computer only)" : "");
-    $("#st-papers").textContent = s.papers === 1 ? "1 paper" : `${s.papers} papers`;
     $("#st-suggest").innerHTML = s.suggestions.length
-      ? `<span class="st-label">Found on this computer:</span>` + s.suggestions.map((x) => `<button class="btn st-sug" data-path="${esc(x.path)}" title="${esc(x.path)}">${esc(x.name)}</button>`).join("")
+      ? `<span class="st-label">Found on this computer:</span>` + s.suggestions.map((x) => `<button class="btn st-sug" data-path="${esc(x.path)}" title="${esc(x.path)}">${x.path === s.library_dir ? `${esc(x.name)} · in use` : x.papers ? `${esc(x.name)} · library with ${nPapers(x.papers)}` : `New library in ${esc(x.name)}`}</button>`).join("")
       : "";
     LIB.settings = s;
+    renderWelcome(s);
+    showVersion(s);
+    checkDir();
   } catch {
     $("#st-status").textContent = "Could not read the settings.";
   }
+}
+
+const nPapers = (n) => (n === 1 ? "1 paper" : `${n} papers`);
+const inGB = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1e6))} MB`);
+
+// what the folder in the field would mean, before it is used. Papers are copied only into a folder without
+// a library, unless ticked
+let dirRun = 0;
+async function checkDir() {
+  const run = ++dirRun, dir = $("#st-dir").value.trim();
+  const show = (info, copy, on) => {
+    $("#st-info").textContent = info; $("#st-info").hidden = !info;
+    $("#st-copy-text").textContent = copy; $("#st-copy-row").hidden = !copy; $("#st-copy").checked = !!copy && on;
+  };
+  $("#st-save").disabled = true;
+  if (!dir) { show("", ""); return null; }
+  let d;
+  try {
+    const r = await fetch("/api/settings/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ library_dir: dir }) });
+    d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+  } catch (e) { if (run === dirRun) show(e.message, ""); return null; }
+  if (run !== dirRun) return null;                   // another folder was entered meanwhile
+  $("#st-save").disabled = d.inside || (d.same && !LIB.settings?.first_run);
+  if (d.same) show(LIB.settings?.first_run ? "" : "This is the library in use.", "");
+  else if (d.inside) show("This folder is inside the current library. Choose one outside it.", "");
+  else if (d.papers) show(`This folder already has a library with ${nPapers(d.papers)}. It is opened as it is.`, d.copy ? `Also copy ${d.copy === 1 ? "the 1 paper" : `the ${d.copy} papers`} it doesn't have from the current library (${inGB(d.bytes)})` : "", false);
+  else show(d.copy ? "This folder has no library yet." : "A new library is made in this folder.", d.copy ? `Copy the ${nPapers(d.copy)} of the current library to it (${inGB(d.bytes)}); otherwise the new library is empty` : "", true);
+  return { ...d, dir };
+}
+
+// the first start: no library chosen yet. One already in a cloud folder is filled in
+function renderWelcome(s) {
+  $("#st-welcome").hidden = !s.first_run;
+  if (!s.first_run) return;
+  const have = s.suggestions.filter((x) => x.papers).sort((a, b) => b.papers - a.papers)[0];
+  const pick = have || s.suggestions[0];
+  if (pick) $("#st-dir").value = pick.path;
+  $("#st-welcome-text").textContent = have
+    ? `Your library was found on this computer, with ${have.papers} papers. Click “Use this folder” to open it.`
+    : "Choose the folder your papers and notes are kept in, best one inside your cloud folder, then click “Use this folder”. If you have a library already, choose its folder.";
+}
+
+async function showVersion(s) {
+  $("#st-version").textContent = `Paper Lib ${s.version}`;
+  try {
+    const u = await (await fetch("/api/app/update")).json();
+    if (u.newer) $("#st-version").innerHTML = `Paper Lib ${esc(s.version)} · <a href="${esc(u.url)}" target="_blank" rel="noopener">Version ${esc(u.newer)} is available ↗</a>`;
+  } catch { /* offline */ }
+}
+
+// a new install opens the settings, to choose the library
+async function checkFirstRun() {
+  try { if ((await (await fetch("/api/settings")).json()).first_run && !state.jobId) goPage("settings"); } catch { /* the page says so itself */ }
 }
 
 function setupSettings() {
@@ -742,8 +812,10 @@ function setupSettings() {
   });
   $("#st-suggest").addEventListener("click", (e) => {
     const b = e.target.closest(".st-sug");
-    if (b) $("#st-dir").value = b.dataset.path;
+    if (b) { $("#st-dir").value = b.dataset.path; checkDir(); }
   });
+  let typed = 0;
+  $("#st-dir").addEventListener("input", () => { $("#st-save").disabled = true; clearTimeout(typed); typed = setTimeout(checkDir, 400); });
   $("#st-browse").onclick = async () => {
     $("#st-status").textContent = "A folder dialog is open (it may be behind this window)…";
     try {
@@ -752,7 +824,7 @@ function setupSettings() {
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.detail || r.statusText);
-      if (d.path) $("#st-dir").value = d.path;
+      if (d.path) { $("#st-dir").value = d.path; checkDir(); }
       $("#st-status").textContent = "";
     } catch (e) {
       $("#st-status").textContent = e.message;
@@ -761,18 +833,26 @@ function setupSettings() {
   $("#st-save").onclick = async () => {
     const dir = $("#st-dir").value.trim();
     if (!dir) return;
-    $("#st-status").textContent = "Saving…";
+    const want = $("#st-copy").checked, info = await checkDir();
+    if (!info || $("#st-save").disabled) return;
+    const copy = want && info.copy > 0;
+    $("#st-copy").checked = copy;
+    if (copy && !confirm(`Copy ${nPapers(info.copy)} (${inGB(info.bytes)}) to this folder?\n\n${dir}\n\nPaper Lib then uses the library there. The current one stays where it is, but new papers and notes are no longer saved in it.`)) return;
+    $("#st-save").disabled = true;
+    $("#st-status").textContent = copy ? `Copying ${inGB(info.bytes)}… This can take a few minutes.` : "Opening…";
     try {
       const r = await fetch("/api/settings", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ library_dir: dir, copy: $("#st-copy").checked }),
+        body: JSON.stringify({ library_dir: dir, copy }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.detail || r.statusText);
-      await renderSettings();
-      $("#st-status").textContent = d.copied ? `Done: ${d.copied} files copied to the new folder.` : "Done.";
+      // everything afresh: nothing of the other library (its Map, an open paper) may be saved into this one
+      location.hash = "library";
+      location.reload();
     } catch (e) {
       $("#st-status").textContent = e.message;
+      $("#st-save").disabled = false;
     }
   };
 }

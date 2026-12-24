@@ -1,7 +1,7 @@
 """Resolve bibliography entries to paper metadata and a downloadable PDF.
 
 Lookup order: Semantic Scholar (title match) -> OpenAlex (title search) -> arXiv API (title search).
-Everything is cached in .cache/cache.db so a paper is only looked up once.
+Everything is cached in cache.db (see data_dir) so a paper is only looked up once.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import threading
+import sys
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -22,7 +23,23 @@ import httpx
 
 from .venues import short_venue, venue_from_note
 
-CACHE_DIR = Path(os.environ.get("PAPER_MAP_CACHE", Path(__file__).resolve().parent.parent / ".cache"))
+
+def data_dir() -> Path:
+    """This computer's working data (settings, lookups, images): .cache beside the code, or for the
+    installed app the user's app data folder. The library itself is elsewhere (see library.py)."""
+    if os.environ.get("PAPER_MAP_CACHE"):
+        return Path(os.environ["PAPER_MAP_CACHE"])
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).resolve().parent.parent / ".cache"
+    home = Path.home()
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local") / "Paper Lib"
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "Paper Lib"
+    return Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share") / "paper-lib"
+
+
+CACHE_DIR = data_dir()
 THUMB_DIR = CACHE_DIR / "thumbs"
 THUMB_DIR.mkdir(parents=True, exist_ok=True)
 

@@ -552,6 +552,9 @@ input.lib-folder-name:focus { border-color: var(--accent); outline: 2px solid va
 .st-wrap { max-width: 760px; margin: 0 auto; padding: 28px 24px 80px; }
 .st-wrap h2 { margin: 0 0 18px; font-size: 22px; }
 .st-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+#st-welcome { border-color: var(--accent); margin-bottom: 16px; }
+#st-version, #st-license { color: #7a8191; font-size: 12.5px; margin: 14px 4px 0; }
+#st-license { margin-top: 4px; }
 .st-card h3 { margin: 0 0 6px; font-size: 16px; }
 .st-card p { font-size: 13px; line-height: 1.55; color: var(--ink-2); margin: 0 0 12px; }
 .st-row { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
@@ -561,6 +564,7 @@ input.lib-folder-name:focus { border-color: var(--accent); outline: 2px solid va
 .st-label { font-size: 12px; color: var(--ink-3); margin-right: 2px; }
 .st-check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); margin-top: 12px; }
 #st-status { font-size: 12.5px; color: var(--ink-2); }
+.st-card p#st-info { margin: 12px 0 0; color: var(--ink); }
 .st-current { margin-top: 12px !important; }
 .st-card + .st-card { margin-top: 16px; }
 .st-field { font-size: 13.5px; color: var(--ink); min-width: 190px; }
@@ -745,10 +749,10 @@ body.page-open #btn-save-paper { display: none !important; }
   border-top: 1px solid var(--line); cursor: grab; touch-action: none; user-select: none;
 }
 .map-stage:active { cursor: grabbing; }
-.map-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.map-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; backface-visibility: hidden; }   /* kept as a picture: see mapApplyView */
 .map-card {
   position: absolute; left: 0; top: 0; background: var(--g-bg, #fff); border: 1.5px solid var(--g-line, var(--line));
-  border-radius: 9px; padding: 5px; box-shadow: var(--shadow); cursor: pointer; transition: opacity .15s, box-shadow .15s;
+  border-radius: 9px; padding: 5px; box-shadow: var(--shadow); cursor: pointer; transition: opacity .15s;   /* (a fading shadow would redraw a large part of the map for each step) */
 }
 .map-card:hover { box-shadow: 0 0 0 2px var(--accent), var(--shadow-hi); z-index: 2; }
 .map-teaser { aspect-ratio: 16 / 10; border-radius: 6px; overflow: hidden; background: #fff; margin-bottom: 5px; }
@@ -1278,6 +1282,14 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
 .an-general ul { margin: 3px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
 .an-general li { white-space: pre-wrap; }
 #an-body mark { background: #ffe066; color: inherit; border-radius: 2px; padding: 0 1px; }
+/* the library with a paper open as well: the way back to it gives way, so all buttons fit */
+@media (max-width: 1750px) {
+  body.page-library #btn-to-paper:not([hidden]) { flex: 0 1 200px; min-width: 44px; overflow: hidden; }
+  body.page-library #btn-to-paper:not([hidden]) ~ #lib-bar { flex: 1 0 auto; }
+  body.page-library #btn-to-paper:not([hidden]) ~ #lib-bar .lib-where { display: none; }
+}
+/* narrow: the buttons that have an icon show only that (their tooltips say what they do) */
+@media (max-width: 1200px) { #lib-bar > .btn > svg + span { display: none; } }
 @media (max-width: 1400px) { body.page-library #btn-allnotes span, body.reading:not(.page-open) #btn-allnotes span, body.reading:not(.page-open) #btn-box span { display: none; } }
 /* a narrow window: the reader's top bar drawn closer together, so that all of it fits */
 @media (max-width: 1150px) {

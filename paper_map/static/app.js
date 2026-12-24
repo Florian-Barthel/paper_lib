@@ -772,3 +772,4 @@ addEventListener("hashchange", loadFromHash);
 loadFromHash.first = true;
 loadFromHash();
 loadFromHash.first = false;
+checkFirstRun();
