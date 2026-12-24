@@ -7,6 +7,7 @@ library folder. Starting the app a second time brings the open window to the fro
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import json
 import os
 import socket
@@ -125,7 +126,7 @@ class Server:
 
 # ---------------------------------------------------------------------------- the window
 
-def _run_window() -> None:
+def _run_window(check: bool = False) -> None:
     import webview
 
     from . import library
@@ -185,8 +186,12 @@ def _run_window() -> None:
             first_page.wait(20)
             _browser_keys(window)
             window.load_url(s.url + "/#library")
+            if check:
+                _check_window(window, s.url)
         except Exception as e:
             traceback.print_exc()
+            if check:
+                _end(1)
             window.load_html(f"<body style='font:15px system-ui;padding:40px'><h3>Paper Lib could not start</h3><p>{e}</p>"
                              f"<p>Details are in {DATA / 'log.txt'}</p></body>")
 
@@ -255,9 +260,39 @@ def _check() -> None:
     print("check ok")
 
 
+def _end(code: int) -> None:
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
+
+
+def _check_window(window, url: str) -> None:
+    """With the window open: the library page is drawn from the server's data, also after the window is brought
+    to the front. Ends the app. (If it hangs, main() ends it and prints where it was.)"""
+    def page() -> str:
+        return str(window.evaluate_js(
+            "[location.origin, document.readyState, typeof LIB !== 'undefined' && !!LIB.data].join(' ')"))
+
+    def wait_for_page() -> None:
+        end = time.monotonic() + 40
+        while (now := page()) != f"{url} complete true":
+            if time.monotonic() > end:
+                raise RuntimeError(f"The library page did not open: {now}")
+            time.sleep(0.3)
+    print("server at", url, flush=True)
+    wait_for_page()
+    print("page open", flush=True)
+    urllib.request.urlopen(urllib.request.Request(url + "/api/app/show", method="POST"), timeout=10).close()
+    time.sleep(2)
+    wait_for_page()
+    print("window ok")
+    _end(0)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Paper Lib")
     ap.add_argument("--check", action="store_true", help="test the app without a window (use an empty PAPER_MAP_CACHE)")
+    ap.add_argument("--check-window", action="store_true", help="the same with its window, which closes again")
     args = ap.parse_args()
     _log_to_file()
     if args.check:
@@ -265,16 +300,16 @@ def main() -> None:
             _check()
         except BaseException:
             traceback.print_exc()
-            sys.stderr.flush()
-            os._exit(1)
-        sys.stdout.flush()
-        os._exit(0)
+            _end(1)
+        _end(0)
+    if args.check_window:
+        faulthandler.dump_traceback_later(100, exit=True)
     lock = _lock()
     if lock is None:
         _show_running()
         return
     INSTANCE.unlink(missing_ok=True)        # (of a run that was ended the hard way)
-    _run_window()
+    _run_window(check=args.check_window)
     sys.stdout.flush()
     os._exit(0)                             # lookups still running in the background don't hold it open
 
