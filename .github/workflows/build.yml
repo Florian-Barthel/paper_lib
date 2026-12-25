@@ -51,8 +51,8 @@ jobs:
         run: |
           export PAPER_MAP_CACHE="$RUNNER_TEMP/check-tray" PAPER_LIB_NO_BROWSER=1
           case "$RUNNER_OS" in
-            Windows) timeout 120 "dist/Paper Lib/Paper Lib.exe" --check-tray ;;
-            macOS) timeout 120 "dist/Paper Lib.app/Contents/MacOS/Paper Lib" --check-tray ;;
+            Windows) "dist/Paper Lib/Paper Lib.exe" --check-tray ;;
+            macOS) "dist/Paper Lib.app/Contents/MacOS/Paper Lib" --check-tray ;;
           esac
       - name: Test its window (Ubuntu)
         if: runner.os == 'Linux'
