@@ -1,6 +1,6 @@
 [project]
 name = "paper-lib"
-version = "0.1.0"
+version = "0.2.0"
 description = "Drop a research paper PDF and explore its cited works on a 2D canvas, grouped by section."
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]

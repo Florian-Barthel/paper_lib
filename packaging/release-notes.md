@@ -1,6 +1,19 @@
 A paper reader and library for visual people: every cited work as a card in the margin, notes, and a library in a
 folder of your own.
 
+**New in 0.2.0**
+- Paper Lib now runs as an icon in the menu bar (macOS) or tray (Windows, Ubuntu), and your library opens in your
+  default browser. The icon's menu opens it again or quits. This makes the Map much faster on a Mac. Where the
+  desktop has no tray, it opens in a window of its own as before.
+- Settings such as note colours, the reader's zoom and hidden folders are kept in the app's data folder, so they are
+  the same in every browser.
+- Map: an Appearance panel (card size, spacing, padding, title size, conferences, cards or tiles, teaser shape),
+  cards centred in their folders, and faster moving and resizing of folders. Dropping a paper on another paper moves
+  it into that folder; holding it still there stacks the two.
+- All notes: one block per paper, with its teaser and title.
+- Cited by: shown in the library's side panel, with the full online list on request; citing papers open in the app.
+- On a Mac, shortcuts use ⌘ instead of Ctrl.
+
 | Your system | Download |
 |---|---|
 | Windows | `Paper-Lib-…-windows-setup.exe` |
