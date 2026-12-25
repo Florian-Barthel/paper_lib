@@ -13,9 +13,9 @@ a = Analysis(
     pathex=[str(ROOT)],
     datas=[(str(ROOT / "paper_map/static"), "paper_map/static"), (str(ROOT / "packaging/icon.png"), "."),
            (str(ROOT / "LICENSE"), ".")],
-    hiddenimports=["paper_map.server"] + ([] if WIN or MAC else ["webview.platforms.qt"]),
-    # come along with PyMuPDF (its layout models) but are not used
-    excludes=["numpy", "onnxruntime", "networkx", "pymupdf4llm", "pymupdf.layout", "tkinter", "flatbuffers"],
+    hiddenimports=["paper_map.server", "paper_map.textsort", "paper_map.imagesort"] + ([] if WIN or MAC else ["webview.platforms.qt"]),
+    # come along with PyMuPDF (its layout models) but are not used (numpy, scipy and onnxruntime are: the Sorted view)
+    excludes=["networkx", "pymupdf4llm", "pymupdf.layout", "tkinter"],
 )
 if not (WIN or MAC):
     # these belong to the system's graphics drivers: a copy from the (older) Ubuntu of the build does not fit

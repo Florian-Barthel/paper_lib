@@ -5,7 +5,7 @@
 const LIB = {
   data: null, page: null,
   // how the papers are shown: a grid or the Map (kept in the browser); the cards have one size
-  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return v === "list" ? v : "map"; } catch { return "map"; } })(),
+  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return v === "list" || v === "sorted" ? v : "map"; } catch { return "map"; } })(),
   size: "s",
   // the conference tags on the cards (CVPR'24): shown or not. Kept in the library (so another computer
   // has it too), off until switched on; taken from the library when it is first read
@@ -14,7 +14,7 @@ const LIB = {
   tiles: (() => { try { return localStorage.getItem("paper-map-lib-tiles") === "on"; } catch { return false; } })(),
   // Map: edit mode, in which the folders can be moved, resized and deleted (off whenever the page is loaded)
   edit: false,
-  // Ctrl is held: edit mode as long as it is
+  // Ctrl (Command on a Mac) is held: edit mode as long as it is
   ctrl: false,
   // stacks shown opened (all their papers) instead of as one card
   openStacks: new Set(),
@@ -102,8 +102,8 @@ function authorLine(list) {
   return list.length > 5 ? list.slice(0, 4).join(", ") + " et al." : list.join(", ");
 }
 
-// the view drawn on a plane you can pan and zoom
-function isCanvasView() { return LIB.view === "map"; }
+// the views drawn on a plane you can pan and zoom
+function isCanvasView() { return LIB.view === "map" || LIB.view === "sorted"; }
 
 function applyLibView() {
   const box = $("#lib-body");
@@ -112,6 +112,7 @@ function applyLibView() {
   // the list view has no conference switch (the column always shows it) and no hidden groups
   $("#lib-venues").hidden = LIB.view === "list";
   $("#lib-groups").hidden = LIB.view === "list";
+  $("#lib-new-folder").hidden = LIB.view === "sorted";      // (the Sorted view has no folders)
   box.closest(".lib-wrap")?.classList.add("wide");          // both views use the whole window
   ["l", "s"].forEach((z) => box.classList.toggle("size-" + z, LIB.size === z));
   $("#lib-view").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === LIB.view));
@@ -265,6 +266,7 @@ function paintLibrary() {
     return;
   }
   paintReadingFilter();
+  if (LIB.view === "sorted") { renderSorted(); return; }
   renderFolderMap();
 }
 
@@ -674,10 +676,10 @@ function setupLibrary() {
   paintCompact();
   $("#lib-compact").addEventListener("click", fmapCompactNow);
   paintEdit();
-  // holding Ctrl is edit mode for as long as it is held
+  // holding Ctrl (Command on a Mac) is edit mode for as long as it is held
   const holdCtrl = (on) => { if (LIB.ctrl !== on) { LIB.ctrl = on; paintEdit(); } };
-  document.addEventListener("keydown", (e) => holdCtrl(e.ctrlKey));
-  document.addEventListener("keyup", (e) => holdCtrl(e.ctrlKey));
+  document.addEventListener("keydown", (e) => holdCtrl(modKey(e)));
+  document.addEventListener("keyup", (e) => holdCtrl(modKey(e)));
   window.addEventListener("blur", () => holdCtrl(false));
   $("#lib-edit").addEventListener("click", () => {
     LIB.edit = !LIB.edit;
@@ -699,6 +701,7 @@ function setupLibrary() {
   });
   seg("#lib-view", "view", "paper-map-lib-view");
   setupMap();
+  setupSorted();
   setupFileList();
   $("#btn-library").onclick = () => goPage("library");
   $("#btn-to-paper").onclick = () => goPage(null);
@@ -904,6 +907,7 @@ function applyHiddenGroups() {
   saveHidden();
   paintGroupsButton();
   if (LIB.view === "map" && LIB.data) { renderFolderMap(); mapFit(); }      // packed anew, all of it in view
+  else if (LIB.view === "sorted" && LIB.data) renderSorted();                // sorted anew, without them
   paintGroupsMenu();
 }
 

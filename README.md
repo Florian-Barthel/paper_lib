@@ -98,7 +98,7 @@ box with an image of the figure or formula, and the paper notes. Search them, or
 paper at the note.
 
 **Library** (top left) shows the saved papers with their Figure 1. The top bar holds the count, the library folder
-and the controls: **List / Map / Connections**, **Large / Small**, **Conferences** (shows or hides the conference
+and the controls: **List / Map / Sorted**, **Conferences** (shows or hides the conference
 tags on the cards), **Tiles** (Map only), **Visible groups** (an eye per folder and sub-folder shows or hides it; Alt+click shows
 only that one; the Map packs the folders still shown anew, without gaps, and keeps its places for when all are
 shown again), **Collapse all**, **Reading list**, **New folder**,
@@ -133,8 +133,19 @@ preview and shows where it is.
   other card pans the map. **Organize** trims every folder to what is in it (its height first, then its width) and closes the gaps between folders; the rest of the map stays as it is, and ⌘Z undoes it. **Tiles** shows each folder's papers as one grid of cells instead of cards: the cells
   fill the folder, parted by thin lines, each one the teaser image (shown whole, as large as it fits) above a centred
   caption: the year as two digits (unless the conference tag is shown), then the title, as large as the cell allows. The folders keep the same places either way.
-- **Connections**: one card per paper, a line when one cites the other; papers that cite each other gather in clusters.
-  Drag to pan, wheel to zoom, hover a card to highlight its links.
+- **Sorted**: every paper a square tile (its teaser image) on one grid that fills the screen, sorted so that papers
+  whose titles and abstracts read alike are next to each other. The texts become vectors with a small text model
+  ([potion-base-8M](https://huggingface.co/minishlab/potion-base-8M), downloaded once, 30 MB, into the app's data
+  folder), which are then laid out on the grid with Fast Linear Assignment Sorting
+  ([FLAS](https://github.com/Visual-Computing/LAS_FLAS), Visual Computing Group, HTW Berlin). **Text / Image** at
+  the top switches to sorting by the teaser images instead: their colours (the tile's image shrunk to 4 × 4, in
+  CIELAB) and what they show (CLIP's image encoder, [ViT-B/32](https://huggingface.co/Xenova/clip-vit-base-patch32),
+  quantized ONNX, 89 MB, downloaded once, run with onnxruntime), counting the same. The images are read once, about
+  30 ms each, in the background with the progress shown; what was read is kept in the data folder
+  (`image-features.npz`), so later only new or changed teasers are read. A stack is one tile; the
+  folders hidden with **Visible groups** are left out. Drag to pan, wheel to zoom (zoomed in, a tile shows its whole
+  teaser and its title), click a tile for its preview, double-click to open it; the search fades the tiles that do
+  not match.
 
 The library folder is meant to be read by people too: folders are real folders, and every PDF is named after the
 paper's title (renamed once the title is read from the PDF):
@@ -187,5 +198,7 @@ $env:OPENALEX_API_KEY = "<your OpenAlex API key>"
 Copyright (C) 2026 Florian Barthel. Paper Lib is free software under the [GNU AGPL-3.0](LICENSE): you may use, change
 and share it, and whoever passes it on, or runs a changed version as a service for others, has to offer its source code
 under the same license. It comes without any warranty. The PDFs are read with
-[PyMuPDF](https://pymupdf.readthedocs.io), also under the AGPL-3.0. Your papers and notes are yours; the license is
-about the app only.
+[PyMuPDF](https://pymupdf.readthedocs.io), also under the AGPL-3.0. The Sorted view's grid sorting
+(`paper_map/textsort.py`) is ported from the reference implementation of FLAS
+([LAS_FLAS](https://github.com/Visual-Computing/LAS_FLAS), Apache License 2.0); its text model, potion-base-8M, and its image
+model, CLIP (OpenAI), are under the MIT License. Your papers and notes are yours; the license is about the app only.

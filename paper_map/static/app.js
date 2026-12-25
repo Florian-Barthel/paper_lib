@@ -13,6 +13,10 @@ const VENUE_COLORS = {
 const OTHER_COLOR = "#6b7385";
 
 const $ = (s) => document.querySelector(s);
+// the key held for shortcuts: Command on a Mac, Ctrl elsewhere (MOD is its name, as shown)
+const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent);
+const MOD = IS_MAC ? "⌘" : "Ctrl+";
+const modKey = (e) => (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const state = {

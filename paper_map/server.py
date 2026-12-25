@@ -1235,6 +1235,28 @@ def put_map_layout(body: dict):
     return {"ok": True}
 
 
+class SortedBody(BaseModel):
+    items: list[list[str]]          # the tiles: each a list of paper keys (a stack: several)
+    aspect: float = 1.6             # the screen's shape (width / height): the grid gets it too
+    by: str = "text"                # "text" (title and abstract) or "image" (the teaser's colours and content)
+
+
+@app.post("/api/library-sorted")
+def library_sorted(body: SortedBody):
+    """The Sorted view: the tiles on a grid, papers whose title and abstract read alike next to each other."""
+    from . import textsort                     # (numpy and scipy: loaded only for this view)
+    try:
+        return textsort.arrange(body.items, body.aspect, body.by)
+    except (httpx.HTTPError, OSError, RuntimeError) as e:
+        raise HTTPException(503, f"Could not sort the papers: {e}")
+
+
+@app.get("/api/library-sorted/ready")
+def library_sorted_ready():
+    from . import textsort
+    return {"model": textsort.model_ready()}
+
+
 @app.post("/api/library-stacks")
 def create_stack(body: dict):
     keys = [_lib_key(str(k)) for k in body.get("keys") or []]

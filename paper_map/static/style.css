@@ -1299,3 +1299,23 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
   body.reading:not(.page-open) #viewmode button { width: 56px; }
   body.reading:not(.page-open) #paper-info { min-width: 60px; overflow: hidden; }
 }
+
+/* ------------------------------------------------------------------ Sorted: square tiles on one grid */
+.map-stage.sorted { background: #e4e7ec; }
+.map-card.stile { padding: 0; border: 0; border-radius: 0; box-shadow: none; background: #fff; overflow: hidden; }
+.map-card.stile:hover { box-shadow: 0 0 0 2px var(--accent); z-index: 2; }
+.map-card.stile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* the folder it is in: a line of its colour at the bottom */
+.map-card.stile::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--g-line, transparent); }
+#lib-body .map-card.stile .lib-title { display: none; position: absolute; left: 0; right: 0; bottom: 4px; height: 22px; padding: 0 5px; font-size: 10px; background: rgba(255, 255, 255, .94); }
+.map-card.stile .lib-stack-n { font-size: 10px; left: 4px; bottom: 30px; }
+/* zoomed in (a tile large on the screen): the whole teaser, its title below */
+.map-stage.sorted.near .map-card.stile img { object-fit: contain; height: calc(100% - 26px); }
+#lib-body .map-stage.sorted.near .map-card.stile .lib-title { display: flex; }
+#lib-body .map-card.stile.no-img .lib-title { display: flex; top: 0; height: auto; white-space: normal; flex-wrap: wrap; align-content: center; justify-content: center; text-align: center; font-size: 13px; }
+/* searching: the tiles that do not match fade (they keep their places) */
+.map-stage.sorted .map-card.stile.nomatch { display: block !important; opacity: .12; }
+/* Text / Image, and what the view is doing, at the top of the grid */
+.map-stage.sorted .sort-by { position: absolute; top: 14px; left: 360px; z-index: 20; background: #fff; box-shadow: var(--shadow); }
+.map-stage.sorted .sort-status { position: absolute; top: 14px; left: 520px; z-index: 20; padding: 6px 12px; border-radius: 8px; background: rgba(255, 255, 255, .95); box-shadow: var(--shadow); font-size: 12.5px; color: var(--ink-2); }
+.map-stage.sorted .sort-status.error { color: #b42318; }

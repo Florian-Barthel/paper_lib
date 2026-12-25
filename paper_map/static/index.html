@@ -19,9 +19,10 @@
     <div id="lib-bar">
       <span id="lib-count"></span>
       <div class="lib-where">Saved in <code id="lib-root"></code> <button id="lib-change" class="linkbtn">Change…</button></div>
-      <div class="seg" id="lib-view" title="Show the papers as a list, a grid or on a map">
+      <div class="seg" id="lib-view" title="Show the papers as a list, on a map, or sorted by their text">
         <button data-v="list" title="The library like a file browser: one folder at a time, a row for each paper, with search and sorting">List</button>
         <button data-v="map" title="All papers on a map you can pan and zoom, each folder a box of its papers">Map</button>
+        <button data-v="sorted" title="Every paper a square tile on one grid that fills the screen, sorted so that papers whose titles and abstracts read alike are next to each other">Sorted</button>
       </div>
       <button id="lib-venues" class="btn" title="Show or hide the conference tags (like CVPR'24) on the cards"></button>
       <button id="lib-tiles" class="btn" hidden></button>
@@ -220,6 +221,7 @@
   <script src="/static/library.js"></script>
   <script src="/static/libfolders.js"></script>
   <script src="/static/libmap.js"></script>
+  <script src="/static/libsorted.js"></script>
   <script src="/static/liblist.js"></script>
   <script src="/static/citedby.js"></script>
   <script src="/static/reading.js"></script>

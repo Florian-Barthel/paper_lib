@@ -15,6 +15,7 @@ function mapApplyView() {
   const w = $("#lib-body .map-world");
   if (!w) return;
   const { x, y, k } = MAP.view;
+  if (LIB.view === "sorted") sortedZoomed();          // (its tiles show more when large on screen)
   const place = (px, py) => { w.style.transform = `translate(${px}px, ${py}px) scale(${k})`; };
   // --k is for what keeps its size on screen (a folder's resize corner, the marks on covered folders).
   // Changing it restyles every element on the map, so it waits until the map rests too.
@@ -37,10 +38,12 @@ function mapApplyView() {
 function mapFit() {
   const stage = $("#lib-body .map-stage");
   if (!stage) return;
-  if (LIB.view !== "map" || !FMAP.bounds) return;
-  const { x0, y0, x1, y1 } = FMAP.bounds, pad = 40;
+  // the Map: its folders, with some room around; Sorted: its grid, filling the screen
+  const b = LIB.view === "map" ? FMAP.bounds : LIB.view === "sorted" ? SORT.bounds : null;
+  if (!b) return;
+  const { x0, y0, x1, y1 } = b, pad = LIB.view === "sorted" ? 0 : 40;
   const W = stage.clientWidth, H = stage.clientHeight;
-  const k = Math.min(1.2, W / (x1 - x0 + 2 * pad), H / (y1 - y0 + 2 * pad));
+  const k = Math.min(LIB.view === "sorted" ? 3 : 1.2, W / (x1 - x0 + 2 * pad), H / (y1 - y0 + 2 * pad));
   MAP.view = MAP.views[LIB.view] = { k, x: W / 2 - k * (x0 + x1) / 2, y: H / 2 - k * (y0 + y1) / 2 };
   mapApplyView();
 }
@@ -61,7 +64,7 @@ function setupMap() {
     const editing = document.activeElement;
     if (editing?.matches?.(".fmap-rename") && !e.target.closest?.(".fmap-rename")) editing.blur();
     const stage = e.target.closest?.(".map-stage");
-    if (!stage || e.button !== 0 || e.target.closest(".map-zoom, .map-search, .fmap-acts, .fmap-act, .fmap-rename")) return;
+    if (!stage || e.button !== 0 || e.target.closest(".map-zoom, .map-search, .sort-by, .sort-status, .fmap-acts, .fmap-act, .fmap-rename")) return;
     const card = e.target.closest(".map-card");
     MAP.dragging = true;
     // Map: a folder's top bar moves the folder, its bottom-right corner resizes it (a folder under others
