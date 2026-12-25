@@ -100,8 +100,11 @@ box with an image of the figure or formula, and the paper notes. Search them, or
 paper at the note.
 
 **Library** (top left) shows the saved papers with their Figure 1. The top bar holds the count, the library folder
-and the controls: **List / Map / Connections**, **Large / Small**, **Conferences** (shows or hides the conference
-tags on the cards), **Tiles** (Map only), **Visible groups** (an eye per folder and sub-folder shows or hides it; Alt+click shows
+and the controls: **List / Map / Connections**, **Large / Small**, **Appearance** (Map only: a panel at the side with
+Cards or Tiles, the conference tags and the year on the cards, the title's size and lines, the card size and the space
+between cards, the teasers' shape (1:1 to 3:1) and whether they show whole or fill their area, rounded corners and
+shadows, the lines and margin of Tiles, and the padding inside folders, the space around them and the size of their
+names; every change shows at once and is kept in the library folder), **Visible groups** (an eye per folder and sub-folder shows or hides it; Alt+click shows
 only that one; the Map packs the folders still shown anew, without gaps, and keeps its places for when all are
 shown again), **Collapse all**, **Reading list**, **New folder**,
 **Add paper**. Adding a paper that is in the library already adds nothing: the library says so, opens its
@@ -133,7 +136,7 @@ preview and shows where it is.
   higher (also into a hole of at least its height next to it). If the places have become loose over time, a folder's inside (or, rarely, the whole map) is
   packed anew by itself; **↻** does that for all folders. The places are kept in the browser, per card size.
   To move a paper, click it (its preview opens) and then drag it onto another folder or sub-folder; dragging any
-  other card pans the map. **Organize** trims every folder to what is in it (its height first, then its width) and closes the gaps between folders; the rest of the map stays as it is, and ⌘Z undoes it. **Tiles** shows each folder's papers as one grid of cells instead of cards: the cells
+  other card pans the map. **Organize** trims every folder to what is in it (its height first, then its width) and closes the gaps between folders; the rest of the map stays as it is, and ⌘Z undoes it. **Tiles** (in Appearance) shows each folder's papers as one grid of cells instead of cards: the cells
   fill the folder, parted by thin lines, each one the teaser image (shown whole, as large as it fits) above a centred
   caption: the year as two digits (unless the conference tag is shown), then the title, as large as the cell allows. The folders keep the same places either way.
 - **Connections**: one card per paper, a line when one cites the other; papers that cite each other gather in clusters.

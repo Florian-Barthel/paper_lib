@@ -942,7 +942,8 @@ def save_general(key: str, bullets: list[str]) -> None:
 
 def all_notes() -> list[dict]:
     """The notes of every paper that has some, the papers last worked on first: {key, title, venue, year,
-    folder, modified, pages, general: [bullet, ...], notes: [...] in the order of the pages}."""
+    folder, modified, pages, added, teaser, teaser_own, general: [bullet, ...], notes: [...] in the order
+    of the pages}."""
     r = root()
     base = r / DATA / "papers"
     dirs = list(base.iterdir()) if base.exists() else []
@@ -963,7 +964,8 @@ def all_notes() -> list[dict]:
         found.sort(key=place)
         return {"key": d.name, "title": i.get("title") or d.name, "venue": i.get("venue"), "year": i.get("year"),
                 "folder": rel.rsplit("/", 1)[0] if "/" in rel else "", "modified": i.get("modified"),
-                "pages": i.get("pages"), "general": bullets, "notes": found}
+                "pages": i.get("pages"), "added": i.get("added"), "teaser": (d / "teaser.jpg").exists(),
+                "teaser_own": i.get("teaser_own"), "general": bullets, "notes": found}
 
     out = [p for p in _parallel(one, dirs) if p]
     return sorted(out, key=lambda p: -(p["modified"] or 0))
@@ -986,8 +988,8 @@ def save_review(key: str, data: dict) -> None:
 
 
 # ---------------------------------------------------------------------------- library-wide settings
-# Note colours and their category names, and whether the cards show the conference tags, belong to the
-# library (so they come along to another computer), kept in .paper-map/settings.json.
+# Note colours and their category names, whether the cards show the conference tags and the Map's look
+# (Appearance) belong to the library (so they come along to another computer), kept in .paper-map/settings.json.
 
 def prefs() -> dict:
     return _read(root() / DATA / "settings.json", {})
@@ -999,6 +1001,9 @@ def save_prefs(changes: dict) -> dict:
         d.update({k: v for k, v in changes.items() if k in ("note_categories", "note_colors")})
         if "show_venues" in changes:
             d["show_venues"] = bool(changes["show_venues"])
+        if isinstance(changes.get("appearance"), dict):     # the Map's look (Appearance): numbers, switches, choices
+            d["appearance"] = {str(k)[:40]: v for k, v in list(changes["appearance"].items())[:60]
+                               if isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) <= 40)}
         _write(root() / DATA / "settings.json", d)
         return d
 
@@ -1283,6 +1288,7 @@ def listing() -> dict:
         _filler.start()
     return {"root": str(root()), "folders": folders(papers), "papers": papers, "pending": bool(missing),
             "stacks": stack_names(), "colors": folder_colours(), "venues": bool(prefs().get("show_venues", False)),
+            "appearance": prefs().get("appearance") or {},
             **_layout_fields()}
 
 

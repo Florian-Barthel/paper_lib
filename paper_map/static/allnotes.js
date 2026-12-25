@@ -53,9 +53,11 @@ function paintAllNotes() {
       && has(n.text, n.quote, READER.categories[noteColor(n.color).id], about));
     if (!general.length && !notes.length) continue;
     count += general.length + notes.length;
-    html.push(`<section class="an-paper" data-key="${esc(p.key)}">
-      <div class="an-paper-head"><button class="an-title" type="button" title="Open this paper">${anMark(p.title, terms)}</button>${venueTag(p)}
-        <span class="an-where">${esc(folderLabel(p.folder))}</span></div>`);
+    html.push(`<section class="an-paper an-block" data-key="${esc(p.key)}">
+      <div class="an-paper-head">${p.teaser ? `<button class="an-teaser" type="button" title="Open this paper"><img src="${teaserUrl(p)}" alt="" loading="lazy" draggable="false"></button>` : ""}
+        <div class="an-head-text"><button class="an-title" type="button" title="Open this paper">${anMark(p.title, terms)}</button>${venueTag(p)}
+        <span class="an-where">${esc(folderLabel(p.folder))}</span></div></div>`);
+    // one block for the paper: its title and teaser, then all of its notes (a note's color is only the dot in front of it)
     if (general.length) {
       html.push(`<div class="an-general" title="Open the paper with its paper notes"><b>Paper notes</b>
         <ul>${general.map((b) => `<li>${anMark(b, terms)}</li>`).join("")}</ul></div>`);
@@ -64,10 +66,10 @@ function paintAllNotes() {
       const c = noteColor(n.color), page = n.rects[0][0];
       const at = p.pages && page >= p.pages ? `Supp. page ${page - p.pages + 1}` : `Page ${page + 1}`;
       const cat = READER.categories[c.id];
-      html.push(`<div class="np-note" data-n="${esc(n.id)}" title="Show in the paper" style="${noteColorVars(c)}">
-        ${cat ? `<span class="np-tag">${esc(cat)}</span>` : ""}
-        ${n.box ? noteRegionImg(n, `/api/library/${p.key}/region?p=${page}&${noteRegionQuery(n)}`) : `<div class="np-quote">${anMark(n.quote, terms)}</div>`}
-        <div class="np-text"><span class="np-line">${esc(at)}</span>${anMark(n.text, terms)}</div></div>`);
+      html.push(`<div class="an-note" data-n="${esc(n.id)}" title="Show in the paper" style="${noteColorVars(c)}">
+        <span class="np-dot"${cat ? ` title="${esc(cat)}"` : ""}></span><div class="an-note-body">
+        ${n.box ? noteRegionImg(n, `/api/library/${p.key}/region?p=${page}&${noteRegionQuery(n)}`) : `<div class="an-quote">${anMark(n.quote, terms)}</div>`}
+        <div class="an-text"><span class="an-page">${esc(at)}</span>${anMark(n.text, terms)}</div></div></div>`);
     }
     html.push(`</section>`);
   }
@@ -99,9 +101,9 @@ function setupAllNotes() {
     if (String(window.getSelection() || "").trim()) return;            // text selected to copy it
     const key = e.target.closest(".an-paper")?.dataset.key;
     if (!key) return;
-    const note = e.target.closest(".np-note");
+    const note = e.target.closest(".an-note");
     if (note) openNote(key, note.dataset.n);
-    else if (e.target.closest(".an-title")) openNote(key);
+    else if (e.target.closest(".an-title, .an-teaser")) openNote(key);
     else if (e.target.closest(".an-general")) {
       GENERAL.open = true;
       openNote(key).then(showGeneralPanel);

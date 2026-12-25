@@ -10,8 +10,6 @@ const LIB = {
   // the conference tags on the cards (CVPR'24): shown or not. Kept in the library (so another computer
   // has it too), off until switched on; taken from the library when it is first read
   venues: false,
-  // Map: each folder's papers as a grid of image cells instead of cards
-  tiles: (() => { try { return localStorage.getItem("paper-map-lib-tiles") === "on"; } catch { return false; } })(),
   // Map: edit mode, in which the folders can be moved, resized and deleted (off whenever the page is loaded)
   edit: false,
   // Ctrl (Command on a Mac) is held: edit mode as long as it is
@@ -41,17 +39,17 @@ const stackName = (sid, papers) => LIB.data?.stacks?.[sid] || papers[0].title;
 // newest publication first; within a year by the arXiv number (year and month of the preprint)
 const libByDate = (a, b) => (b.year || 0) - (a.year || 0) || (b.arxiv || "").localeCompare(a.arxiv || "") || (b.added || 0) - (a.added || 0);
 
-const TILES_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 4h16v16H4zM4 12h16M12 4v16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+const APPEAR_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
 
-// the Tiles button: only on the Map
-function paintTiles() {
-  const b = $("#lib-tiles");
+// the Appearance button (appearance.js): only on the Map; on while its panel is open
+function paintAppearButton() {
+  const b = $("#lib-appearance");
   if (!b) return;
   b.hidden = LIB.view !== "map";
-  b.classList.toggle("on", LIB.tiles);
-  b.innerHTML = `${TILES_SVG}<span>Tiles</span>`;
-  b.setAttribute("aria-pressed", String(LIB.tiles));
-  b.title = LIB.tiles ? "Show the papers as cards again" : "Show each folder's papers as a grid of cells, the teaser images as large as they fit";
+  const on = $("#panel").classList.contains("open") && $("#panel").classList.contains("appearance");
+  b.classList.toggle("on", on);
+  b.setAttribute("aria-expanded", String(on));
+  if (!b.innerHTML) b.innerHTML = `${APPEAR_SVG}<span>Appearance</span>`;
 }
 
 const EDIT_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16z M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
@@ -79,18 +77,21 @@ function paintCompact() {
   b.title = "Trim every folder to what is in it (height first, then width) and close the gaps between folders. The rest of the map stays as it is. ⌘Z undoes it.";
 }
 
-const TAG_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 12.6V4.5A1.5 1.5 0 0 1 4.5 3h8.1a1.5 1.5 0 0 1 1.06.44l6.9 6.9a1.5 1.5 0 0 1 0 2.12l-8.1 8.1a1.5 1.5 0 0 1-2.12 0l-6.9-6.9A1.5 1.5 0 0 1 3 12.6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></svg>`;
-
-// the conference tags: the button's look, and the cards (a class on the library, so no redraw is needed)
+// the conference tags on the cards (a class on the library, so no redraw is needed); switched in Appearance
 function paintVenues() {
-  const b = $("#lib-venues");
-  if (!b) return;
-  b.classList.toggle("on", LIB.venues);
-  b.innerHTML = `${TAG_SVG}<span>Conferences</span>`;
-  b.setAttribute("aria-pressed", String(LIB.venues));
-  b.title = LIB.venues ? "Hide the conference tags (like CVPR'24) on the cards" : "Show the conference tags (like CVPR'24) on the cards";
   $("#lib-body").classList.toggle("no-venues", !LIB.venues);
+  const sw = $("#ap-venues");
+  if (sw) sw.checked = LIB.venues;
   if (typeof fitMapTitles === "function") fitMapTitles();       // map cards: the titles get the room
+}
+// the conference tags shown or not; kept in the library folder
+function setVenues(on) {
+  LIB.venues = on;
+  LIB.venuesSet = true;
+  paintVenues();
+  fetch("/api/library-prefs", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ show_venues: LIB.venues }) })
+    .then((r) => { if (!r.ok) throw new Error(); })
+    .catch(() => toast("Could not save the conference tags setting in the library folder.", 4000));
 }
 
 // a paper's teaser image; the address changes when another one is chosen, so the browser fetches it anew
@@ -109,14 +110,13 @@ function applyLibView() {
   const box = $("#lib-body");
   box.classList.toggle("map", isCanvasView());
   box.classList.toggle("filelist", LIB.view === "list");
-  // the list view has no conference switch (the column always shows it) and no hidden groups
-  $("#lib-venues").hidden = LIB.view === "list";
+  // the list view has no Appearance (the column always shows the conference) and no hidden groups
   $("#lib-groups").hidden = LIB.view === "list";
   box.closest(".lib-wrap")?.classList.add("wide");          // both views use the whole window
   ["l", "s"].forEach((z) => box.classList.toggle("size-" + z, LIB.size === z));
   $("#lib-view").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === LIB.view));
   if (typeof paintReadingFilter === "function") paintReadingFilter();
-  paintTiles();
+  paintAppearButton();
   paintEdit();
   paintCompact();
   paintGroupsButton();
@@ -244,6 +244,7 @@ async function renderLibrary({ refresh = false } = {}) {
     LIB.venuesRoot = root;
     paintVenues();
   }
+  appearLoad(data);                 // the Map's look as the library keeps it (once per library, like the tags)
   // venue and authors of papers saved before they were kept are being found: show them when ready
   clearTimeout(LIB.pendingTimer);
   if (LIB.data.pending && (LIB.pendingTries = (LIB.pendingTries || 0) + 1) < 20) {
@@ -534,6 +535,7 @@ function previewStack(sid, topKey) {
   };
   const panel = $("#panel");
   panel.classList.remove("cited-by");
+  panel.classList.remove("appearance");
   panel.classList.add("open");
   panel.setAttribute("aria-hidden", "false");
   panel.scrollTop = 0;
@@ -615,6 +617,7 @@ async function previewLibraryPaper(key) {
   };
   const panel = $("#panel");
   panel.classList.remove("cited-by");
+  panel.classList.remove("appearance");
   panel.classList.add("open");
   panel.setAttribute("aria-hidden", "false");
   panel.scrollTop = 0;
@@ -653,23 +656,9 @@ async function openLibraryPaper(key) {
 
 function setupLibrary() {
   paintVenues();
-  $("#lib-venues").addEventListener("click", () => {
-    LIB.venues = !LIB.venues;
-    LIB.venuesSet = true;
-    paintVenues();
-    fetch("/api/library-prefs", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ show_venues: LIB.venues }) })
-      .then((r) => { if (!r.ok) throw new Error(); })
-      .catch(() => toast("Could not save the Conferences setting in the library folder.", 4000));
-  });
+  setupAppearance();
   paintGroupsButton();
   $("#lib-groups").addEventListener("click", (e) => { e.stopPropagation(); toggleGroupsMenu(); });
-  paintTiles();
-  $("#lib-tiles").addEventListener("click", () => {
-    LIB.tiles = !LIB.tiles;
-    try { localStorage.setItem("paper-map-lib-tiles", LIB.tiles ? "on" : "off"); } catch { /* private */ }
-    paintTiles();
-    if (LIB.view === "map" && LIB.data) renderFolderMap();       // same places, cells instead of cards
-  });
   paintCompact();
   $("#lib-compact").addEventListener("click", fmapCompactNow);
   paintEdit();

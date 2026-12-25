@@ -165,8 +165,8 @@ function setupMap() {
 
 // map cards: their titles have one size (style.css), a long one ends in "…";
 // only the captions of the Map's tiles are fitted to their cells
-function fitMapTitles() {
-  fitTileTitles();
+function fitMapTitles(roots = null) {
+  fitTileTitles(roots);
 }
 
 // a card's year, as two digits ('24), in front of its title
@@ -176,8 +176,8 @@ function cardYear(p) {
 
 // Map, Tiles: a caption (tag, year, title) too wide for its cell is made smaller until it fits, down to
 // 10 px; one too long even then keeps its size and ends in "…". Layout sizes, so the zoom does not matter.
-function fitTileTitles() {
-  const caps = [...document.querySelectorAll("#lib-body .map-card.tile:not(.no-img) .lib-title")];
+function fitTileTitles(roots = null) {
+  const caps = (roots || [$("#lib-body")]).flatMap((r) => [...r.querySelectorAll(".map-card.tile:not(.no-img) .lib-title")]);
   if (!caps.length) return;
   for (const c of caps) { c.style.fontSize = c.dataset.font || c.style.fontSize; c.dataset.font = c.style.fontSize; c.lastElementChild.style.flexShrink = "0"; }
   const need = caps.map((c) => [c.scrollWidth, c.clientWidth]);

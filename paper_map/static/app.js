@@ -15,6 +15,9 @@ const OTHER_COLOR = "#6b7385";
 const $ = (s) => document.querySelector(s);
 // the key held for shortcuts: Command on a Mac, Ctrl elsewhere (MOD is its name, as shown)
 const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent);
+// Chrome's engine (Chrome, Edge, the Windows and Linux apps), not Safari's (the Mac app): some drawing is
+// faster done one way in one and the other way in the other (style.css)
+document.documentElement.classList.toggle("blink", /Chrome\//.test(navigator.userAgent));
 const MOD = IS_MAC ? "⌘" : "Ctrl+";
 const modKey = (e) => (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -482,6 +485,7 @@ function openPanel(idx, keepScroll = false) {
   const panel = $("#panel");
   panel.classList.remove("cited-by");
   $("#btn-cited-by").classList.remove("on");
+  panel.classList.remove("appearance");
   panel.classList.add("open");
   panel.setAttribute("aria-hidden", "false");
   if (!keepScroll) panel.scrollTop = 0;
@@ -669,7 +673,7 @@ function closePanel() {
   if (LIB.previewKey) { LIB.previewKey = null; LIB.previewClosedAt = performance.now(); markPreviewed(); }
   if (typeof LIB !== "undefined") LIB.previewStack = null;
   document.querySelectorAll(".card.selected").forEach((c) => c.classList.remove("selected"));
-  $("#panel").classList.remove("open", "cited-by");
+  $("#panel").classList.remove("open", "cited-by", "appearance");
   $("#panel").setAttribute("aria-hidden", "true");
   $("#btn-cited-by")?.classList.remove("on");
   CITEDBY.ctx = null;
