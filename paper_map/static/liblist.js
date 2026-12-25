@@ -144,7 +144,7 @@ function flShell() {
     <div class="fl-nav">
       <button class="fl-upbtn" id="fl-up" title="Up one folder (Backspace)" aria-label="Up one folder">${FL_SVG.up}</button>
       <nav class="fl-path" id="fl-path" aria-label="Where you are"></nav>
-      <label class="fl-search" title="Search the whole library: title, authors, conference and abstract (Ctrl+F)">
+      <label class="fl-search" title="Search the whole library: title, authors, conference and abstract (${MOD}F)">
         ${FL_SVG.search}<input id="fl-q" type="search" placeholder="Search title, authors, abstract…" autocomplete="off" spellcheck="false">
       </label>
     </div>
@@ -448,15 +448,16 @@ function setupFileList() {
     if (LIB.renderLater) renderLibrary();
   });
 
-  // the keyboard: arrows, Enter, Backspace, F2, and Ctrl+F for the search
+  // the keyboard: arrows, Enter, Backspace, F2, and Ctrl+F (⌘F on a Mac) for the search
   document.addEventListener("keydown", (e) => {
-    // Ctrl+F on the Map: its search box
-    if (LIB.view === "map" && LIB.page === "library" && e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "f" && $("#map-q")) {
+    const find = modKey(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f";
+    // on the Map: its search box
+    if (LIB.view === "map" && LIB.page === "library" && find && $("#map-q")) {
       e.preventDefault(); $("#map-q").focus(); $("#map-q").select(); return;
     }
-    if (!inList(e) || e.altKey || e.metaKey) return;
-    if ((e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); $("#fl-q").focus(); $("#fl-q").select(); return; }
-    if (e.ctrlKey || e.target.closest?.("input, textarea, select, [contenteditable]") || $("#lib-body .fl-rename")) return;
+    if (!inList(e) || e.altKey) return;
+    if (find) { e.preventDefault(); $("#fl-q").focus(); $("#fl-q").select(); return; }
+    if (e.ctrlKey || e.metaKey || e.target.closest?.("input, textarea, select, [contenteditable]") || $("#lib-body .fl-rename")) return;
     const rows = [...body.querySelectorAll(".fl-row")];
     const cur = rows.findIndex((r) => r.classList.contains("sel"));
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {

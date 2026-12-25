@@ -551,12 +551,12 @@ function renderFolderMap() {
     const hidden = placed.length - shown.length;
     box.innerHTML = `<div class="map-stage fmap">
       <div class="map-world">${html}</div>
-      <label class="map-search" title="Search the whole library: title, authors, conference and abstract (Ctrl+F). Cards that do not match are hidden.">
+      <label class="map-search" title="Search the whole library: title, authors, conference and abstract (${MOD}F). Cards that do not match are hidden.">
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <input id="map-q" type="search" placeholder="Search title, authors, abstract…" autocomplete="off" spellcheck="false" value="${esc(FL.q)}">
         <span id="map-q-n"></span>
       </label>
-      <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hidden ? ` (${hidden} hidden)` : ""} · drag to pan, wheel to zoom${LIB.edit ? " · drag a folder by its top bar to move it, by its bottom-right corner to resize it · ⌘Z undoes" : " · Edit (or hold Ctrl): move, resize or delete folders"} · drag the selected paper onto a folder to move it there, or hold it over another paper to stack them</div>
+      <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hidden ? ` (${hidden} hidden)` : ""} · drag to pan, wheel to zoom${LIB.edit ? ` · drag a folder by its top bar to move it, by its bottom-right corner to resize it · ${MOD}Z undoes` : ` · Edit (or hold ${IS_MAC ? "⌘" : "Ctrl"}): move, resize or delete folders`} · drag the selected paper onto a folder to move it there, or hold it over another paper to stack them</div>
       <div class="map-zoom"><button data-z="in" title="Zoom in">+</button><button data-z="fit" title="Show all">⤢</button><button data-z="out" title="Zoom out">−</button><button data-z="pack" title="Arrange all folders anew, packed as tightly as possible">↻</button></div>
     </div>`;
   }

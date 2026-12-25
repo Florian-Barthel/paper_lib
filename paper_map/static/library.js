@@ -14,7 +14,7 @@ const LIB = {
   tiles: (() => { try { return localStorage.getItem("paper-map-lib-tiles") === "on"; } catch { return false; } })(),
   // Map: edit mode, in which the folders can be moved, resized and deleted (off whenever the page is loaded)
   edit: false,
-  // Ctrl is held: edit mode as long as it is
+  // Ctrl (Command on a Mac) is held: edit mode as long as it is
   ctrl: false,
   // stacks shown opened (all their papers) instead of as one card
   openStacks: new Set(),
@@ -674,10 +674,10 @@ function setupLibrary() {
   paintCompact();
   $("#lib-compact").addEventListener("click", fmapCompactNow);
   paintEdit();
-  // holding Ctrl is edit mode for as long as it is held
+  // holding Ctrl (Command on a Mac) is edit mode for as long as it is held
   const holdCtrl = (on) => { if (LIB.ctrl !== on) { LIB.ctrl = on; paintEdit(); } };
-  document.addEventListener("keydown", (e) => holdCtrl(e.ctrlKey));
-  document.addEventListener("keyup", (e) => holdCtrl(e.ctrlKey));
+  document.addEventListener("keydown", (e) => holdCtrl(modKey(e)));
+  document.addEventListener("keyup", (e) => holdCtrl(modKey(e)));
   window.addEventListener("blur", () => holdCtrl(false));
   $("#lib-edit").addEventListener("click", () => {
     LIB.edit = !LIB.edit;
