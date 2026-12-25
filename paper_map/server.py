@@ -1424,6 +1424,43 @@ def get_settings():
             "first_run": not library.settings().get("library_dir") and not lib["papers"]}
 
 
+# The page's own settings (what it keeps in localStorage: note colours, the reader's zoom, hidden folders, …),
+# also kept here, in this computer's data folder: the same in every browser or window that shows the page.
+UI_STATE = resolver.CACHE_DIR / "ui-state.json"
+_ui_lock = threading.Lock()
+
+
+def ui_state() -> dict | None:
+    d = library._read(UI_STATE, None)
+    return d if isinstance(d, dict) else None
+
+
+def merge_ui_state(set_: dict, delete: list | tuple = (), keep: bool = False) -> dict:
+    """Write keys (keep: only those not saved yet) and delete keys; returns what is saved now."""
+    with _ui_lock:
+        d = ui_state() or {}
+        for k, v in set_.items():
+            if isinstance(k, str) and isinstance(v, str) and not (keep and k in d):
+                d[k] = v
+        for k in delete:
+            d.pop(k, None)
+        library._write(UI_STATE, d)
+        return d
+
+
+@app.get("/api/ui-state")
+def get_ui_state():
+    return {"state": ui_state()}
+
+
+@app.post("/api/ui-state")
+def post_ui_state(body: dict):
+    """{set: {key: value}, del: [key], keep: bool}. keep: a page's own keys sent once, which don't replace
+    saved ones (a browser or window that has not shown the page since this file was made)."""
+    merge_ui_state(body.get("set") or {}, body.get("del") or [], bool(body.get("keep")))
+    return {"ok": True}
+
+
 RELEASES = "https://github.com/Florian-Barthel/paper_lib/releases"
 _latest: dict = {}
 

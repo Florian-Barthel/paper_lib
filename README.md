@@ -73,8 +73,12 @@ there, and your cloud syncs them. Install Paper Lib on another computer, point i
 continue where you left off. Until you choose one, the library is in `.cache/library`. Lookups of cited papers are
 cached in `.cache`, so a paper opens instantly the second time. (The installed app keeps these in your app data folder
 instead: `%LOCALAPPDATA%\Paper Lib`, `~/Library/Application Support/Paper Lib` or `~/.local/share/paper-lib`.)
+The page's own settings (note colours, the reader's zoom, hidden folders, …) are kept there too, in `ui-state.json`,
+so they are the same in the app and in any browser.
 
-**Building the app.** `uv run --group desktop python -m paper_map.desktop` runs it in its own window, and
+**Building the app.** `uv run --group desktop python -m paper_map.desktop` runs it as an icon in the menu bar
+(macOS) or tray (Windows, Ubuntu), and the pages open in your default browser; its menu opens them again or quits.
+Where the desktop has no tray (plain GNOME), or with `PAPER_LIB_WINDOW=1`, it runs in a window of its own. And
 `uv run --group build pyinstaller packaging/paper-lib.spec --noconfirm` bundles it for the system you are on, into
 `dist/Paper Lib`. On GitHub, *Actions > Build the app* makes the installers for all three systems. For a release, set
 the version in `paper_map/__init__.py` and `pyproject.toml` and push a tag such as `v0.2.0`: once all

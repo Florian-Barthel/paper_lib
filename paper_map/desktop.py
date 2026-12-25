@@ -1,4 +1,5 @@
-"""Paper Lib as a desktop app: the same pages as in the browser, in a window of its own.
+"""Paper Lib as a desktop app: the pages open in the default browser, and the app is an icon in the menu bar
+or tray (see _run_tray); where there is no tray, in a window of its own.
 
 The server runs inside this process, on this computer only (127.0.0.1). The app's working data (settings,
 lookups, window size) is in the user's app data folder (see resolver.data_dir); papers and notes are in the
@@ -205,6 +206,234 @@ def _run_window(check: bool = False) -> None:
         pass
 
 
+# ---------------------------------------------------------------------------- an icon in the menu bar / tray
+# The app shows no window of its own: it runs the server with an icon in the menu bar (macOS) or the tray
+# (Windows: by the clock; Ubuntu: top right), and the pages open in the default browser. The icon's menu opens
+# them again or quits the app; starting the app again opens them too. Without a tray (a Linux desktop without
+# one, such as plain GNOME), or with PAPER_LIB_WINDOW=1, the app's own window as before.
+# (On macOS the own window is Safari's engine, which draws the Map much more slowly than Chrome.)
+
+def _use_tray() -> bool:
+    return not os.environ.get("PAPER_LIB_WINDOW")
+
+
+def _asset(name: str) -> Path:
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent / "packaging")) / name
+
+
+def _open_in_browser(url: str) -> None:
+    if os.environ.get("PAPER_LIB_NO_BROWSER"):              # (the build's test)
+        print("would open", url, flush=True)
+        return
+    if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+        # the browser must not get the bundle's libraries and Qt paths (they would break it)
+        import subprocess
+        env = dict(os.environ)
+        orig = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if orig is not None:
+            env["LD_LIBRARY_PATH"] = orig
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+        for k in [k for k in env if k.startswith(("QT_", "QTWEBENGINE", "QML", "GTK_", "GIO_", "GDK_"))]:
+            env.pop(k)
+        try:
+            subprocess.Popen(["xdg-open", url], env=env, start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except OSError:
+            traceback.print_exc()
+    import webbrowser
+    webbrowser.open(url)
+
+
+def _webkit_settings() -> dict:
+    """The page's settings that the app's own window (WKWebView) kept, to be taken over once."""
+    import glob
+    import shutil
+    import sqlite3
+    import tempfile
+    out: dict = {}
+    base = Path.home() / "Library" / "WebKit" / "io.github.florian-barthel.paper-lib" / "WebsiteData"
+    for db in glob.glob(str(base / "Default" / "*" / "*" / "LocalStorage" / "localstorage.sqlite3")):
+        try:
+            origin = Path(db).parent.parent / "origin"
+            if origin.exists() and b"127.0.0.1" not in origin.read_bytes():
+                continue
+            with tempfile.TemporaryDirectory() as tmp:          # (with its -wal: what was written last)
+                for f in glob.glob(db + "*"):
+                    shutil.copy(f, tmp)
+                con = sqlite3.connect(Path(tmp) / "localstorage.sqlite3")
+                for k, v in con.execute("SELECT key, value FROM ItemTable"):
+                    if isinstance(k, str) and k.startswith("paper-map-") and isinstance(v, bytes):
+                        out.setdefault(k, v.decode("utf-16-le", "replace"))
+                con.close()
+        except (OSError, sqlite3.Error):
+            traceback.print_exc()
+    return out
+
+
+
+
+class Tray:
+    """The server behind the icon. check: the build's test (opens no browser; quits by itself)."""
+    def __init__(self, check: bool = False):
+        from . import library
+        from . import server as srv
+        if sys.platform == "darwin" and not srv.UI_STATE.exists():
+            srv.merge_ui_state(_webkit_settings(), keep=True)
+        self.check = check
+        self.s = Server(PORT)
+        self.url = self.s.url + "/#library"
+        self.s.app.post("/api/app/show")(lambda: (self.open(), {"ok": True})[1])
+        self.s.start()
+        library._write(INSTANCE, {"port": self.s.port, "pid": os.getpid()})
+        print("Paper Lib at", self.s.url, flush=True)
+
+    def open(self) -> None:
+        _open_in_browser(self.url)
+
+    def ready(self, quit) -> None:
+        """The icon is shown: open the pages (or, as the test, ask the server and quit)."""
+        if not self.check:
+            self.open()
+            return
+
+        def test():
+            try:
+                with urllib.request.urlopen(self.s.url + "/", timeout=20) as r:
+                    assert b"Paper Lib" in r.read()
+                req = urllib.request.Request(self.s.url + "/api/app/show", method="POST")
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    assert r.status == 200
+                print("tray ok", flush=True)
+            except Exception:
+                traceback.print_exc()
+                _end(1)
+            quit()
+            time.sleep(15)
+            print("the tray did not quit", flush=True)
+            _end(1)
+        threading.Thread(target=test, daemon=True).start()
+
+    def end(self) -> None:
+        """Requests still being answered (notes being saved) are finished first."""
+        self.s.stop()
+        INSTANCE.unlink(missing_ok=True)
+
+
+def _run_tray(check: bool = False) -> bool:
+    """Run the app as an icon until it is quit. False if there is no tray to show it in (then nothing ran)."""
+    if sys.platform == "darwin":
+        _run_menubar(check)
+    elif sys.platform == "win32":
+        _run_pystray(check)
+    else:
+        return _run_qt_tray(check)
+    return True
+
+
+def _run_menubar(check: bool) -> None:
+    """macOS: an icon in the menu bar (AppKit)."""
+    import objc
+    from AppKit import NSApplication, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength
+    from Foundation import NSObject
+    tray = Tray(check)
+
+    class MenuBarIcon(NSObject):
+        def openPage_(self, sender):
+            tray.open()
+
+        def quit_(self, sender):
+            NSApplication.sharedApplication().terminate_(None)
+
+        @objc.typedSelector(b"Z@:@Z")
+        def applicationShouldHandleReopen_hasVisibleWindows_(self, app, visible):
+            tray.open()                             # the app opened again (Dock, Finder, Spotlight)
+            return False
+
+        def applicationWillTerminate_(self, note):
+            tray.end()
+
+    app = NSApplication.sharedApplication()
+    app.setActivationPolicy_(1)                     # NSApplicationActivationPolicyAccessory: no Dock icon
+    me = MenuBarIcon.alloc().init()
+    app.setDelegate_(me)
+    item = NSStatusBar.systemStatusBar().statusItemWithLength_(NSVariableStatusItemLength)
+    img = NSImage.alloc().initWithContentsOfFile_(str(_asset("menubar.png")))
+    if img:
+        img.setSize_((18, 18))
+        img.setTemplate_(True)                      # drawn in the menu bar's own colour (light or dark)
+        item.button().setImage_(img)
+    else:
+        item.button().setTitle_("Paper Lib")
+    item.button().setToolTip_("Paper Lib")
+    menu = NSMenu.alloc().init()
+    for title, action, key in (("Open Paper Lib", "openPage:", "o"), (None, None, None),
+                               ("Quit Paper Lib", "quit:", "q")):
+        if title is None:
+            menu.addItem_(NSMenuItem.separatorItem())
+            continue
+        mi = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, key)
+        mi.setTarget_(me)
+        menu.addItem_(mi)
+    item.setMenu_(menu)
+    tray.ready(lambda: me.performSelectorOnMainThread_withObject_waitUntilDone_("quit:", None, False))
+    app.run()                                       # (quitting ends the process from in here)
+
+
+def _run_pystray(check: bool) -> None:
+    """Windows: an icon in the tray (pystray). A click on it opens the pages."""
+    import pystray
+    from PIL import Image
+    tray = Tray(check)
+    icon = pystray.Icon("Paper Lib", Image.open(_asset("icon.png")), "Paper Lib", menu=pystray.Menu(
+        pystray.MenuItem("Open Paper Lib", lambda: tray.open(), default=True),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Quit Paper Lib", lambda icon: icon.stop())))
+
+    def setup(icon):
+        icon.visible = True
+        tray.ready(icon.stop)
+    icon.run(setup=setup)
+    tray.end()
+
+
+def _qt_tray_available() -> bool:
+    """Linux: whether the desktop shows tray icons (Ubuntu does; plain GNOME doesn't). Makes Qt's application
+    object, which the window takes over if it comes to that."""
+    import webview.platforms.qt  # noqa: F401  (Qt's browser first: it must be loaded before the application object)
+    from qtpy.QtWidgets import QApplication, QSystemTrayIcon
+    QApplication.instance() or QApplication(sys.argv[:1])
+    return QSystemTrayIcon.isSystemTrayAvailable()
+
+
+def _run_qt_tray(check: bool) -> bool:
+    """Linux: an icon in the tray (Qt, as for the window: Ubuntu shows it top right). False without a tray."""
+    if not _qt_tray_available():
+        print("No tray on this desktop: the app's own window.", flush=True)
+        return False
+    from qtpy.QtCore import QMetaObject, Qt
+    from qtpy.QtGui import QIcon
+    from qtpy.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+    app = QApplication.instance()
+    tray = Tray(check)
+    app.setQuitOnLastWindowClosed(False)
+    icon = QSystemTrayIcon(QIcon(str(_asset("icon.png"))), app)
+    icon.setToolTip("Paper Lib")
+    menu = QMenu()
+    menu.addAction("Open Paper Lib").triggered.connect(tray.open)
+    menu.addSeparator()
+    menu.addAction("Quit Paper Lib").triggered.connect(app.quit)
+    icon.setContextMenu(menu)
+    icon.activated.connect(lambda why: why == QSystemTrayIcon.ActivationReason.Trigger and tray.open())
+    icon.show()
+    tray.ready(lambda: QMetaObject.invokeMethod(app, "quit", Qt.ConnectionType.QueuedConnection))
+    app.exec()
+    icon.hide()
+    tray.end()
+    return True
+
+
 def _browser_keys(window) -> None:
     """Windows: find (Ctrl+F) and the menu to copy, as in the browser. They count from the next page on."""
     if sys.platform != "win32":
@@ -222,7 +451,7 @@ def _browser_keys(window) -> None:
 
 
 def _icon() -> str | None:
-    p = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent / "packaging")) / "icon.png"
+    p = _asset("icon.png")
     return str(p) if sys.platform.startswith("linux") and p.exists() else None
 
 
@@ -293,6 +522,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Paper Lib")
     ap.add_argument("--check", action="store_true", help="test the app without a window (use an empty PAPER_MAP_CACHE)")
     ap.add_argument("--check-window", action="store_true", help="the same with its window, which closes again")
+    ap.add_argument("--check-tray", action="store_true", help="the same with its icon in the tray, which quits again")
     args = ap.parse_args()
     _log_to_file()
     if args.check:
@@ -302,14 +532,19 @@ def main() -> None:
             traceback.print_exc()
             _end(1)
         _end(0)
-    if args.check_window:
+    if args.check_window or args.check_tray:
         faulthandler.dump_traceback_later(100, exit=True)
     lock = _lock()
     if lock is None:
         _show_running()
         return
     INSTANCE.unlink(missing_ok=True)        # (of a run that was ended the hard way)
-    _run_window(check=args.check_window)
+    if args.check_window and sys.platform.startswith("linux"):
+        print("tray here:", _qt_tray_available(), flush=True)      # (the window after that, as without a tray)
+    if args.check_window or not (_use_tray() and _run_tray(check=args.check_tray)):
+        if args.check_tray:
+            _end(2)                         # (no tray here)
+        _run_window(check=args.check_window)
     sys.stdout.flush()
     os._exit(0)                             # lookups still running in the background don't hold it open
 

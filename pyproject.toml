@@ -15,11 +15,13 @@ dependencies = [
 ]
 
 [dependency-groups]
-# the app in a window of its own (paper_map/desktop.py); on Linux with Qt's browser, which can be bundled
+# the app as an icon in the menu bar or tray, or in a window of its own (paper_map/desktop.py); on Linux with
+# Qt (its tray icon, and its browser for the window), which can be bundled
 desktop = [
     "pywebview>=6.0",
     "pyside6>=6.7; sys_platform == 'linux'",
     "qtpy>=2.4; sys_platform == 'linux'",
+    "pystray>=0.19; sys_platform == 'win32'",
 ]
 build = [
     {include-group = "desktop"},

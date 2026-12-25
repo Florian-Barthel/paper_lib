@@ -12,8 +12,9 @@ a = Analysis(
     [str(ROOT / "packaging/run.py")],
     pathex=[str(ROOT)],
     datas=[(str(ROOT / "paper_map/static"), "paper_map/static"), (str(ROOT / "packaging/icon.png"), "."),
+           (str(ROOT / "packaging/menubar.png"), "."),
            (str(ROOT / "LICENSE"), ".")],
-    hiddenimports=["paper_map.server"] + ([] if WIN or MAC else ["webview.platforms.qt"]),
+    hiddenimports=["paper_map.server"] + (["pystray._win32"] if WIN else [] if MAC else ["webview.platforms.qt"]),
     # come along with PyMuPDF (its layout models) but are not used
     excludes=["numpy", "onnxruntime", "networkx", "pymupdf4llm", "pymupdf.layout", "tkinter", "flatbuffers"],
 )
@@ -29,6 +30,8 @@ if MAC:
     app = BUNDLE(coll, name="Paper Lib.app", icon=str(ROOT / "packaging/icon.icns"), version=VERSION,
                  bundle_identifier="io.github.florian-barthel.paper-lib",
                  info_plist={"NSHighResolutionCapable": True,
+                             # no Dock icon: the app is an icon in the menu bar (its own window, if asked for, sets one)
+                             "LSUIElement": True,
                              # the window shows the app's own server on this computer
                              "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True,
                                                         "NSAllowsArbitraryLoadsInWebContent": True}})
