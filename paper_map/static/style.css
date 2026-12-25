@@ -576,10 +576,6 @@ input.lib-folder-name:focus { border-color: var(--accent); outline: 2px solid va
   border-top: 2px solid var(--accent); color: var(--accent); font-weight: 650; font-size: 15px; box-sizing: border-box;
 }
 .r-supp-head small { color: var(--ink-3); font-weight: 400; font-size: 12px; }
-#dropzone.lib-mode { align-items: flex-start; background: none; backdrop-filter: none; padding-top: 70px; }
-#dropzone.lib-mode div { font-size: 14px; padding: 12px 22px; border-width: 2px; box-shadow: var(--shadow-hi); }
-.lib-paper.supp-drop { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); background: #f3f6ff; }
-.lib-paper.supp-drop .lib-title::after { content: "  ← attach as supplementary material"; color: var(--accent); font-weight: 600; font-size: 12.5px; }
 .lib-supp-add { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; color: var(--ink-2); white-space: nowrap; }
 .lib-supp-add:hover { border-color: var(--accent); color: var(--accent); }
 /* the library and settings are pages of their own: no paper controls in the top bar */

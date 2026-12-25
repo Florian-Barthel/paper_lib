@@ -1,10 +1,13 @@
-// "Cited by": the papers that cite the open paper, in the side panel. First the papers in the library
-// whose reference lists contain it (with how often they cite it), then all citing papers known to
-// Semantic Scholar (or OpenAlex), most cited or newest first. A title opens the paper here in the app: from the
-// library if it is there, else from arXiv (not saved: like a cited paper, it joins the library once you write a
-// note on it); one that is neither is plain text. Each row shows the paper's teaser when there is one.
+// "Cited by": the papers that cite a paper, in the side panel: the open paper's (its Cited by button), and a
+// library paper's, below its preview. First the papers in the library whose reference lists contain it (with how
+// often they cite it); then all citing papers known to Semantic Scholar (or OpenAlex), most cited or newest
+// first: an earlier lookup is shown at once, else they are looked up when asked for (a button). A title opens the
+// paper here in the app: from the library if it is there, else from arXiv (not saved: like a cited paper, it joins
+// the library once you write a note on it); one that is neither is plain text. Each row shows the paper's teaser
+// when there is one.
 
-const CITEDBY = { job: null, online: null, sort: "cited", filter: "", shown: 50, list: [], opening: false, io: null, queue: [], loading: 0 };
+// ctx: where the list is shown: { token, base (its API), from ("reader" or "library"), job, title }
+const CITEDBY = { ctx: null, seq: 0, online: null, sort: "cited", filter: "", shown: 50, list: [], opening: false, io: null, queue: [], loading: 0 };
 
 function citedVenue(p) {
   const v = p.venue_short || p.venue, y = p.year ? `'${String(p.year).slice(-2)}` : "";
@@ -23,30 +26,41 @@ async function openCitedBy() {
   const job = state.jobId;
   if (!job) return;
   closePanel();                 // (this also forgets an earlier list)
-  CITEDBY.job = job;
-  CITEDBY.online = null;
-  CITEDBY.shown = 50;
-  CITEDBY.filter = "";
   $("#btn-cited-by").classList.add("on");
   $("#panel-body").innerHTML = `
     <h2 class="p-title">Cited by</h2>
     <div class="p-authors">Papers that cite “${esc(state.paper?.title || "this paper")}”</div>
-    <div class="p-h">In your library <span class="cb-count" id="cb-lib-count"></span></div>
-    <div id="cb-lib"><div class="p-note">Looking through your library…</div></div>
-    <div class="p-h">All citing papers <span class="cb-count" id="cb-all-count"></span></div>
-    <div id="cb-all"><div class="p-note">Asking Semantic Scholar…</div></div>`;
+    <div id="cb-box"></div>`;
   const panel = $("#panel");
   panel.classList.add("open", "cited-by");
   panel.setAttribute("aria-hidden", "false");
   panel.scrollTop = 0;
-  loadCitedLibrary(job);
-  loadCitedOnline(job);
+  mountCitedBy($("#cb-box"), { base: `/api/jobs/${job}`, from: "reader", job, title: state.paper?.title || "" });
 }
 
-async function loadCitedLibrary(job) {
+// the lists, into box (in the side panel)
+function mountCitedBy(box, ctx) {
+  ctx.token = ++CITEDBY.seq;
+  CITEDBY.ctx = ctx;
+  CITEDBY.online = null;
+  CITEDBY.shown = 50;
+  CITEDBY.filter = "";
+  const lib = ctx.from === "library";
+  box.innerHTML = `
+    <div class="p-h">${lib ? "Cited by papers in your library" : "In your library"} <span class="cb-count" id="cb-lib-count"></span></div>
+    <div id="cb-lib"><div class="p-note">Looking through your library…</div></div>
+    <div class="p-h">${lib ? "Cited by: all papers" : "All citing papers"} <span class="cb-count" id="cb-all-count"></span></div>
+    <div id="cb-all"><div class="p-note">…</div></div>`;
+  loadCitedLibrary(ctx.token);
+  loadCitedOnline(ctx.token, { cached: true });
+}
+
+const citedHere = (token) => CITEDBY.ctx?.token === token && $("#cb-lib");
+
+async function loadCitedLibrary(token) {
   let d;
-  try { d = await (await fetch(`/api/jobs/${job}/cited-by/library`)).json(); } catch { d = { papers: [] }; }
-  if (CITEDBY.job !== job || !$("#cb-lib")) return;
+  try { d = await (await fetch(`${CITEDBY.ctx.base}/cited-by/library`)).json(); } catch { d = { papers: [] }; }
+  if (!citedHere(token)) return;
   const list = (d.papers || []).sort((a, b) => (b.n || 0) - (a.n || 0) || (b.year || 0) - (a.year || 0));
   $("#cb-lib-count").textContent = `(${list.length})`;
   $("#cb-lib").innerHTML = list.length ? list.map((p) => `
@@ -63,14 +77,24 @@ async function loadCitedLibrary(job) {
   });
 }
 
-async function loadCitedOnline(job, fresh = false) {
+// cached: only an earlier lookup (none: the button that looks them up); fresh: looked up again
+async function loadCitedOnline(token, { cached = false, fresh = false } = {}) {
+  if (!cached) $("#cb-all").innerHTML = `<div class="p-note">Asking Semantic Scholar… (a paper cited thousands of times takes a while)</div>`;
   let d;
-  try { d = await (await fetch(`/api/jobs/${job}/cited-by/online${fresh ? "?fresh=1" : ""}`)).json(); } catch { d = { error: "Could not reach the app's server." }; }
-  if (CITEDBY.job !== job || !$("#cb-all")) return;
+  const q = cached ? "?cached=1" : fresh ? "?fresh=1" : "";
+  try { d = await (await fetch(`${CITEDBY.ctx.base}/cited-by/online${q}`)).json(); } catch { d = { error: "Could not reach the app's server." }; }
+  if (!citedHere(token)) return;
+  if (d.not_cached) {
+    $("#cb-all-count").textContent = "";
+    $("#cb-all").innerHTML = `<button class="btn cb-load" title="Ask Semantic Scholar (or OpenAlex) for every paper that cites this one">Load all citing papers</button>
+      <div class="p-note cb-source">From Semantic Scholar, online; kept for a few days.</div>`;
+    $("#cb-all .cb-load").onclick = () => loadCitedOnline(token);
+    return;
+  }
   if (d.error) {
     $("#cb-all-count").textContent = "";
     $("#cb-all").innerHTML = `<div class="p-note">${esc(d.error)}</div><button class="btn cb-retry">Try again</button>`;
-    $("#cb-all .cb-retry").onclick = () => { $("#cb-all").innerHTML = `<div class="p-note">Asking Semantic Scholar…</div>`; loadCitedOnline(job, true); };
+    $("#cb-all .cb-retry").onclick = () => loadCitedOnline(token, { fresh: true });
     return;
   }
   CITEDBY.online = d;
@@ -128,7 +152,7 @@ function renderCitedOnline() {
   const f = $("#cb-filter");
   f.oninput = () => { CITEDBY.filter = f.value; CITEDBY.shown = 50; clearTimeout(CITEDBY.ft); CITEDBY.ft = setTimeout(() => { renderCitedOnline(); const g = $("#cb-filter"); g.focus(); g.setSelectionRange(g.value.length, g.value.length); }, 200); };
   box.querySelector(".cb-more")?.addEventListener("click", () => { CITEDBY.shown += 100; renderCitedOnline(); });
-  box.querySelector(".cb-refresh").onclick = (e) => { e.preventDefault(); box.innerHTML = `<div class="p-note">Asking Semantic Scholar…</div>`; loadCitedOnline(CITEDBY.job, true); };
+  box.querySelector(".cb-refresh").onclick = (e) => { e.preventDefault(); loadCitedOnline(CITEDBY.ctx.token, { fresh: true }); };
   box.querySelectorAll(".cb-row.opens").forEach((r) => r.onclick = (e) => {
     if (e.target.closest("[data-add]")) return;
     openCitingPaper(CITEDBY.list[+r.dataset.i], r);
@@ -165,26 +189,35 @@ function citedTeaserNext() {
   }
 }
 
-// open a citing paper here in the app (Back returns to this paper)
+// open a citing paper here in the app: from the reader, Back returns to the paper it cites; from the library,
+// as a library paper opens (a fresh start)
 async function openCitingPaper(p, row) {
-  if (!p || CITEDBY.opening) return;
-  const job = CITEDBY.job;
+  if (!p || CITEDBY.opening || !CITEDBY.ctx) return;
+  const ctx = CITEDBY.ctx;
+  if (ctx.from === "library" && p.library) { openLibraryPaper(p.library); return; }
   CITEDBY.opening = true;
   row?.classList.add("opening");
   toast(`Opening “${p.title}”…`);
   try {
     const r = p.library
       ? await fetch(`/api/library/${encodeURIComponent(p.library)}/open`, { method: "POST" })
-      : await fetch(`/api/jobs/${job}/cited-by/open`, {
+      : await fetch("/api/cited-by/open", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ arxiv: p.arxiv, title: p.title || "", authors: p.authors || [], venue: p.venue || null, year: p.year || null }),
+        body: JSON.stringify({ arxiv: p.arxiv, title: p.title || "", authors: p.authors || [], venue: p.venue || null, year: p.year || null, cites: ctx.title || "" }),
       });
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || r.statusText);
-    if (job !== state.jobId) return;                // another paper was opened meanwhile
+    if (CITEDBY.ctx !== ctx) return;                 // the panel shows something else meanwhile
+    if (ctx.from === "reader" && ctx.job !== state.jobId) return;
     toast("");
-    if (d.id === state.jobId) return;
     closePanel();
+    if (ctx.from === "library") {
+      LIB.previewKey = null;
+      if (d.id !== state.jobId) { state.trail = []; goToJob(d.id, p.title || ""); }
+      else { if (!readerOn()) setMode("reader"); goPage(null); }
+      return;
+    }
+    if (d.id === state.jobId) return;
     rememberHere();
     goToJob(d.id, p.title || "");
   } catch (e) {
@@ -213,6 +246,7 @@ async function addCitingPaper(btn) {
     btn.removeAttribute("data-add");
     btn.onclick = () => saved && openCitingPaper({ library: saved.key, title: saved.title }, btn.closest(".cb-row"));
     toast("Added to the library.", 2500);
+    if (LIB.page === "library") renderLibrary();
   } catch (e) {
     btn.disabled = false;
     btn.textContent = "+ Add";

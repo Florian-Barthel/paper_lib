@@ -339,10 +339,10 @@ function libraryChanged() {
   for (const wait of [3000, 8000, 15000]) setTimeout(() => { if (LIB.page === "library") renderLibrary(); }, wait);
 }
 
-// ---- supplementary material: dropped on a paper of the list, or chosen with its button
+// ---- supplementary material: chosen with the button in a paper's preview
 async function attachSupp(key, files) {
   const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
-  if (!pdfs.length) { toast("Please drop a PDF file.", 2500); return; }
+  if (!pdfs.length) { toast("Please choose a PDF file.", 2500); return; }
   const p = LIB.data?.papers.find((x) => x.key === key);
   if (p?.supp && !confirm(`Replace the supplementary material of “${p.title}” (${p.supp.name}) with ${pdfs[0].name}?\n\nThe old one is moved to the library's .trash folder.`)) return;
   toast(`Attaching ${pdfs[0].name}…`);
@@ -352,7 +352,7 @@ async function attachSupp(key, files) {
     const r = await fetch(`/api/library/${key}/supp`, { method: "POST", body: fd });
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || r.statusText);
-    toast(`Supplementary material attached (${d.pages} page${d.pages === 1 ? "" : "s"})${pdfs.length > 1 ? "; only the first PDF was used" : ""}.`, 3000);
+    toast(`Supplementary material attached (${d.pages} page${d.pages === 1 ? "" : "s"}).`, 3000);
   } catch (e) {
     toast(`Could not attach it: ${e.message}`, 5000);
   }
@@ -374,9 +374,6 @@ function refreshOpenPaper() {
   poll();
 }
 
-function clearSuppDrop() {
-  document.querySelectorAll(".supp-drop").forEach((x) => x.classList.remove("supp-drop"));
-}
 
 // the folder of a saved paper, as a dropdown (in the side panel): "Diffusion / Video" is the sub-folder Video of Diffusion
 const folderLabel = (id) => (id ? id.split("/").join(" / ") : "Unsorted");
@@ -569,14 +566,16 @@ async function previewLibraryPaper(key) {
     ${p.stack && stackKeys(p.stack, p.folder).length > 1 ? `<div class="p-note p-in-stack">${STACK_SVG} In the stack “${esc(stackName(p.stack, stackKeys(p.stack, p.folder).map((k) => LIB.data.papers.find((x) => x.key === k)).sort(libByDate)))}” · <a href="#" id="lib-show-stack">Show the stack</a></div>` : ""}
     ${p.path ? `<div class="p-note"><span class="lib-preview-path" id="lib-path">${esc(p.path)}</span></div>` : ""}
     <div class="p-links p-manage">
-      <button class="p-reading" id="lib-supp" title="Attach a supplementary material PDF (or drop one on this paper)">${p.supp ? "Replace supplementary" : "Add supplementary material"}</button>
+      <button class="p-reading" id="lib-supp" title="Choose a supplementary material PDF to attach to this paper">${p.supp ? "Replace supplementary" : "Add supplementary material"}</button>
       ${p.supp ? `<button class="p-reading" id="lib-supp-del" title="Remove the supplementary material (moved to the library's .trash folder)">Remove supplementary</button>` : ""}
       ${p.teaser_own ? `<button class="p-reading" id="lib-teaser-auto" title="The teaser is a box you chose in the paper: take the one found by itself again (usually Figure 1)">Use automatic teaser</button>` : ""}
       <button class="p-reading p-danger" id="lib-del" title="Remove from the library (moved to the library's .trash folder)">Remove from library</button>
     </div>
     <div class="p-h">Notes on this paper</div>
-    <div id="lib-general"></div>`;
+    <div id="lib-general"></div>
+    <div id="lib-cited-by"></div>`;
   mountGeneralNotes($("#lib-general"), { url: async () => `/api/library/${key}/general` }, (n) => { p.general = n; });
+  mountCitedBy($("#lib-cited-by"), { base: `/api/library/${encodeURIComponent(key)}`, from: "library", title: p.title });
   bindFolderPicker($("#panel-body .p-folder"), key, (path, to) => {
     p.path = path; p.folder = to;
     if ($("#lib-path")) $("#lib-path").textContent = path || "";

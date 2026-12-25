@@ -414,10 +414,13 @@ def _citing_openalex(arxiv: str | None, title: str | None) -> dict | None:
     return {"source": "OpenAlex", "papers": papers} if papers or wid else None
 
 
-def citing_papers(arxiv: str | None, title: str | None, fresh: bool = False) -> dict:
-    """Papers that cite a paper, from Semantic Scholar (or OpenAlex); kept for a few days."""
+def citing_papers(arxiv: str | None, title: str | None, fresh: bool = False, cached_only: bool = False) -> dict:
+    """Papers that cite a paper, from Semantic Scholar (or OpenAlex); kept for a few days. cached_only: only an
+    earlier lookup (however old), or {"not_cached": True}; nothing is asked online."""
     ck = "citedby:" + (f"arxiv:{arxiv}" if arxiv else "t:" + norm_title(title))
     hit = CACHE.get_entry(ck)
+    if cached_only:
+        return {**hit[0], "cached": True} if hit else {"not_cached": True}
     if hit and not fresh and hit[1] < CITED_BY_TTL:
         return {**hit[0], "cached": True}
     res = _citing_s2(arxiv, title) or _citing_openalex(arxiv, title)

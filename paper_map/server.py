@@ -924,10 +924,34 @@ def cited_by_library(job_id: str):
 
 
 @app.get("/api/jobs/{job_id}/cited-by/online")
-def cited_by_online(job_id: str, fresh: bool = False):
-    job = _job(job_id)
-    arxiv, titles = _identity(job)
-    res = resolver.citing_papers(arxiv, titles[0] if titles else None, fresh)
+def cited_by_online(job_id: str, fresh: bool = False, cached: bool = False):
+    """cached: only an earlier lookup ({"not_cached": true} if there is none), nothing asked online."""
+    arxiv, titles = _identity(_job(job_id))
+    return _citing_online(arxiv, titles, fresh, cached)
+
+
+# the same for a paper of the library that is not open (its preview in the library)
+def _lib_identity(key: str) -> tuple[str | None, list[str]]:
+    i = library.info(_lib_key(key))
+    return i.get("arxiv"), [t for t in (i.get("title"),) if t]
+
+
+@app.get("/api/library/{key}/cited-by/library")
+def library_cited_by_library(key: str):
+    arxiv, titles = _lib_identity(key)
+    return {"papers": library.cited_by(key, arxiv, titles)}
+
+
+@app.get("/api/library/{key}/cited-by/online")
+def library_cited_by_online(key: str, fresh: bool = False, cached: bool = False):
+    arxiv, titles = _lib_identity(key)
+    return _citing_online(arxiv, titles, fresh, cached)
+
+
+def _citing_online(arxiv: str | None, titles: list[str], fresh: bool, cached: bool) -> dict:
+    if not arxiv and not titles:
+        return {"source": "Semantic Scholar", "total": 0, "papers": [], "unknown": True}
+    res = resolver.citing_papers(arxiv, titles[0] if titles else None, fresh, cached)
     for p in res.get("papers") or []:       # which of them are saved already; short venue names; teasers
         p["library"] = library.match(None, p.get("arxiv"), (p.get("title"),))
         p["venue_short"] = venues.short_venue(p.get("venue")) if p.get("venue") else None
@@ -985,14 +1009,14 @@ def citing_teaser(arxiv: str):
 class CitingIn(BaseModel):
     arxiv: str
     title: str = ""
+    cites: str = ""                 # the title of the paper it cites (where it was opened from)
     authors: list[str] = []
     venue: str | None = None
     year: int | None = None
 
 
-@app.post("/api/jobs/{job_id}/cited-by/open")
-def open_citing(job_id: str, body: CitingIn):
-    job = _job(job_id)
+@app.post("/api/cited-by/open")
+def open_citing(body: CitingIn):
     a = _arxiv_id(body.arxiv)
     key = resolver.ref_key({"arxiv": a})
     with _open_lock:
@@ -1015,7 +1039,7 @@ def open_citing(job_id: str, body: CitingIn):
             path.write_bytes(data)
     out = _start(body.title or a, data, source=", ".join(filter(None, [body.title, "citing paper"])))
     new = JOBS[out["id"]]
-    new.ref_key, new.cites = key, job.paper.get("title")
+    new.ref_key, new.cites = key, body.cites or None
     new.known = {"authors": body.authors, "venue": body.venue, "year": body.year}
     with _open_lock:
         OPENED[key] = out["id"]

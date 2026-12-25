@@ -31,7 +31,9 @@ saved with a small teaser thumbnail.
   map that clusters papers that cite each other. Add a **reading list**
   and supplementary material.
 - **Add papers** by PDF, arXiv ID or link, or paste a text with many links to add them all at once.
-- **Cited by**: which papers in your library, and which papers anywhere (Semantic Scholar), cite the open paper.
+- **Cited by**: which papers in your library cite the open paper (also shown below a paper's preview in the library),
+  and, with **Load all citing papers**, which papers anywhere do (Semantic Scholar, kept for a few days). A citing
+  paper opens here in the app: from your library, or from arXiv.
 - Conferences are found automatically (also from arXiv comments such as "Accepted to CVPR 2025").
 
 ## Install
@@ -111,7 +113,8 @@ preview and shows where it is.
   **＋** on its title on the map (in Edit mode). Sub-folders are boxes inside their parent.
 - Drag papers between folders: onto a folder row (or the path above the list), or, on the map, carry the paper shown in
   the side panel onto a folder.
-- A paper's preview in the side panel also adds supplementary material (shown after the paper's last page) or removes
+- A paper's preview in the side panel also adds supplementary material with **Add supplementary material** (a PDF
+  chosen in a file dialog, shown after the paper's last page) or removes
   the paper. Removed papers go to `.paper-map/trash`, so nothing is deleted.
 - **List**: the library as a file browser, one folder at a time on the full width. Each row has the teaser, title,
   conference and year, and authors (with "et al."), and the path is shown at the top. A click shows the preview,

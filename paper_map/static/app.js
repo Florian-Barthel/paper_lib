@@ -672,7 +672,7 @@ function closePanel() {
   $("#panel").classList.remove("open", "cited-by");
   $("#panel").setAttribute("aria-hidden", "true");
   $("#btn-cited-by")?.classList.remove("on");
-  CITEDBY.job = null;
+  CITEDBY.ctx = null;
 }
 
 function focusSection(secId, idx) {
@@ -722,23 +722,17 @@ function setupControls() {
   addEventListener("dragenter", (e) => {
     if (!hasFiles(e)) return;
     depth++; dz.hidden = false; e.preventDefault();
-    const lib = LIB.page === "library";
-    dz.classList.toggle("lib-mode", lib);       // a banner, so the papers stay visible as drop targets
-    $("#dropzone-text").textContent = lib
-      ? "Drop on a paper to attach it as supplementary material, anywhere else to add new papers" : "Drop PDFs to add them to the library";
+    $("#dropzone-text").textContent = "Drop PDFs to add them to the library";
   });
   addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
   addEventListener("dragleave", () => {
     depth = Math.max(0, depth - 1);
-    if (!depth) { dz.hidden = true; clearSuppDrop(); }
+    if (!depth) dz.hidden = true;
   });
   addEventListener("drop", (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault(); depth = 0; dz.hidden = true;
-    clearSuppDrop();
-    const row = LIB.page === "library" && e.target.closest?.(".fl-paper, .map-card:not([data-keys])");
-    if (row) attachSupp(row.dataset.key, [...e.dataTransfer.files]);        // onto a paper: its supplement
-    else addToLibrary([...e.dataTransfer.files]).then((ok) => ok && afterAdding());   // added, not opened
+    addToLibrary([...e.dataTransfer.files]).then((ok) => ok && afterAdding());   // added, not opened
   });
 }
 
