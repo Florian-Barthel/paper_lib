@@ -1,8 +1,10 @@
 // "Cited by": the papers that cite the open paper, in the side panel. First the papers in the library
 // whose reference lists contain it (with how often they cite it), then all citing papers known to
-// Semantic Scholar (or OpenAlex), most cited or newest first.
+// Semantic Scholar (or OpenAlex), most cited or newest first. A title opens the paper here in the app: from the
+// library if it is there, else from arXiv (not saved: like a cited paper, it joins the library once you write a
+// note on it); one that is neither is plain text. Each row shows the paper's teaser when there is one.
 
-const CITEDBY = { job: null, online: null, sort: "cited", filter: "", shown: 50 };
+const CITEDBY = { job: null, online: null, sort: "cited", filter: "", shown: 50, list: [], opening: false, io: null, queue: [], loading: 0 };
 
 function citedVenue(p) {
   const v = p.venue_short || p.venue, y = p.year ? `'${String(p.year).slice(-2)}` : "";
@@ -55,7 +57,10 @@ async function loadCitedLibrary(job) {
         <div class="cb-sub">${p.n ? `cites it ${p.n}×` : "in its references"}${p.authors?.length ? ` · ${esc(p.authors[0])}${p.authors.length > 1 ? " et al." : ""}` : ""}</div>
       </div>
     </div>`).join("") : `<div class="p-note">No paper in your library cites this one.</div>`;
-  $("#cb-lib").querySelectorAll(".cb-lib").forEach((r) => r.onclick = () => openLibraryPaper(r.dataset.key));
+  $("#cb-lib").querySelectorAll(".cb-lib").forEach((r) => {
+    const p = list.find((x) => x.key === r.dataset.key);
+    r.onclick = () => openCitingPaper({ library: p.key, title: p.title }, r);
+  });
 }
 
 async function loadCitedOnline(job, fresh = false) {
@@ -91,14 +96,20 @@ function renderCitedOnline() {
     ? (a, b) => (b.date || String(b.year || "")).localeCompare(a.date || String(a.year || ""))
     : (a, b) => (b.citations || 0) - (a.citations || 0));
   const age = d.fetched ? Math.round((Date.now() / 1000 - d.fetched) / 3600) : 0;
+  CITEDBY.list = list;
   const rows = list.slice(0, CITEDBY.shown).map((p, i) => {
-    const link = p.arxiv ? `https://arxiv.org/abs/${p.arxiv}` : p.url;
+    const opens = p.library || p.arxiv;
     const action = p.library
-      ? `<button class="cb-act saved" data-open="${esc(p.library)}" title="Open it from your library">✓ In library</button>`
+      ? `<button class="cb-act saved" data-open="${i}" title="Open it from your library">✓ In library</button>`
       : p.arxiv ? `<button class="cb-act" data-add="${esc(p.arxiv)}" title="Download it from arXiv into your library (not opened)">+ Add</button>` : "";
-    return `<div class="cb-row">
+    // the teaser: known already, or asked for (arXiv papers) once the row is in view; none: an empty box
+    const thumb = p.thumb ? `<img class="cb-thumb" src="${esc(p.thumb)}" alt="" loading="lazy">`
+      : p.arxiv ? `<img class="cb-thumb wait" data-src="/api/citing-teaser?arxiv=${encodeURIComponent(p.arxiv)}" alt="">`
+      : `<div class="cb-thumb"></div>`;
+    return `<div class="cb-row${opens ? " opens" : ""}" ${opens ? `data-i="${i}" title="Open it here${p.library ? " (from your library)" : " (from arXiv)"}"` : `title="Not on arXiv: it can't be opened here"`}>
+      ${thumb}
       <div class="cb-main">
-        <div class="cb-title">${citedVenue(p)} ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : `<span>${esc(p.title)}</span>`}</div>
+        <div class="cb-title">${citedVenue(p)} <span class="cb-name">${esc(p.title)}</span></div>
         <div class="cb-sub">${esc((p.authors || []).join(", "))}${p.more_authors ? " et al." : ""}${p.citations != null ? ` · <b>${citedCount(p.citations)}</b> citations` : ""}</div>
       </div>${action}
     </div>`;
@@ -118,8 +129,70 @@ function renderCitedOnline() {
   f.oninput = () => { CITEDBY.filter = f.value; CITEDBY.shown = 50; clearTimeout(CITEDBY.ft); CITEDBY.ft = setTimeout(() => { renderCitedOnline(); const g = $("#cb-filter"); g.focus(); g.setSelectionRange(g.value.length, g.value.length); }, 200); };
   box.querySelector(".cb-more")?.addEventListener("click", () => { CITEDBY.shown += 100; renderCitedOnline(); });
   box.querySelector(".cb-refresh").onclick = (e) => { e.preventDefault(); box.innerHTML = `<div class="p-note">Asking Semantic Scholar…</div>`; loadCitedOnline(CITEDBY.job, true); };
-  box.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => openLibraryPaper(b.dataset.open));
+  box.querySelectorAll(".cb-row.opens").forEach((r) => r.onclick = (e) => {
+    if (e.target.closest("[data-add]")) return;
+    openCitingPaper(CITEDBY.list[+r.dataset.i], r);
+  });
   box.querySelectorAll("[data-add]").forEach((b) => b.onclick = () => addCitingPaper(b));
+  citedTeasers(box);
+}
+
+// the teasers of the rows in view are asked for, a few at a time (each may be looked up on arXiv first)
+function citedTeasers(box) {
+  CITEDBY.io?.disconnect();
+  CITEDBY.queue = [];
+  CITEDBY.io = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      CITEDBY.io.unobserve(en.target);
+      CITEDBY.queue.push(en.target);
+    }
+    citedTeaserNext();
+  }, { root: $("#panel"), rootMargin: "200px 0px" });
+  box.querySelectorAll("img.cb-thumb[data-src]").forEach((img) => CITEDBY.io.observe(img));
+}
+
+function citedTeaserNext() {
+  while (CITEDBY.loading < 3 && CITEDBY.queue.length) {
+    const img = CITEDBY.queue.shift();
+    if (!img.isConnected) continue;
+    CITEDBY.loading++;
+    const done = () => { CITEDBY.loading--; citedTeaserNext(); };
+    img.onload = () => { img.classList.remove("wait"); done(); };
+    img.onerror = () => { img.replaceWith(Object.assign(document.createElement("div"), { className: "cb-thumb" })); done(); };
+    img.src = img.dataset.src;
+    img.removeAttribute("data-src");
+  }
+}
+
+// open a citing paper here in the app (Back returns to this paper)
+async function openCitingPaper(p, row) {
+  if (!p || CITEDBY.opening) return;
+  const job = CITEDBY.job;
+  CITEDBY.opening = true;
+  row?.classList.add("opening");
+  toast(`Opening “${p.title}”…`);
+  try {
+    const r = p.library
+      ? await fetch(`/api/library/${encodeURIComponent(p.library)}/open`, { method: "POST" })
+      : await fetch(`/api/jobs/${job}/cited-by/open`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ arxiv: p.arxiv, title: p.title || "", authors: p.authors || [], venue: p.venue || null, year: p.year || null }),
+      });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    if (job !== state.jobId) return;                // another paper was opened meanwhile
+    toast("");
+    if (d.id === state.jobId) return;
+    closePanel();
+    rememberHere();
+    goToJob(d.id, p.title || "");
+  } catch (e) {
+    toast(e.message, 4000);
+  } finally {
+    CITEDBY.opening = false;
+    row?.classList.remove("opening");
+  }
 }
 
 async function addCitingPaper(btn) {
@@ -138,7 +211,7 @@ async function addCitingPaper(btn) {
     btn.classList.add("saved");
     btn.disabled = false;
     btn.removeAttribute("data-add");
-    btn.onclick = () => saved && openLibraryPaper(saved.key);
+    btn.onclick = () => saved && openCitingPaper({ library: saved.key, title: saved.title }, btn.closest(".cb-row"));
     toast("Added to the library.", 2500);
   } catch (e) {
     btn.disabled = false;

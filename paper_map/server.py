@@ -100,6 +100,7 @@ class Job:
         self.ref_key: str | None = None        # for a cited paper opened from a card: its reference key
         self.cited_in: str | None = None       # ... and the title of the paper citing it
         self.known: dict | None = None         # ... and its venue, year and authors as looked up there
+        self.cites: str | None = None          # for a paper opened from "Cited by": the title of the paper it cites
         self.authors: list[str] | None = None  # the paper's own authors (found when asked for)
 
     def _page(self, n: int):
@@ -889,7 +890,8 @@ def _keep(job: Job) -> bool:
     """Make sure the paper is in the library (before something of yours is saved for it, or when
     you add it)."""
     if not library.has(job.key):
-        source = f"cited in {job.cited_in}" if job.cited_in else "cited paper"
+        source = (f"cited in {job.cited_in}" if job.cited_in else f"cites {job.cites}" if job.cites
+                  else "cited paper")
         library.add(job.key, job.pdf, job.name, source, ref_key=job.ref_key)
         if job.paper.get("pages"):
             library.update(job.key, title=job.paper.get("title"), pages=len(job.paper["pages"]))
@@ -926,10 +928,98 @@ def cited_by_online(job_id: str, fresh: bool = False):
     job = _job(job_id)
     arxiv, titles = _identity(job)
     res = resolver.citing_papers(arxiv, titles[0] if titles else None, fresh)
-    for p in res.get("papers") or []:       # which of them are saved already; short venue names
+    for p in res.get("papers") or []:       # which of them are saved already; short venue names; teasers
         p["library"] = library.match(None, p.get("arxiv"), (p.get("title"),))
         p["venue_short"] = venues.short_venue(p.get("venue")) if p.get("venue") else None
+        p["thumb"] = None
+        if p["library"]:
+            i = library.info(p["library"])
+            if (library.paper_dir(p["library"]) / "teaser.jpg").exists():
+                p["thumb"] = f"/api/library/{p['library']}/teaser?v={i.get('added') or ''}{'-' + str(i['teaser_own']) if i.get('teaser_own') else ''}"
+        elif p.get("arxiv") and resolver.thumb_path(resolver.ref_key({"arxiv": p["arxiv"]})).exists():
+            p["thumb"] = f"/thumbs/{resolver.ref_key({'arxiv': p['arxiv']})}.jpg"
     return res
+
+
+# a citing paper on arXiv: its teaser (Figure 1, found as for a cited paper's card, when the page asks for it),
+# and the paper itself, opened in the app (not saved: it joins the library like a cited paper, once you write
+# a note on it or add it)
+_ARXIV_ID = re.compile(r"\d{4}\.\d{4,5}(v\d+)?|[a-z-]+(\.[A-Z]{2})?/\d{7}(v\d+)?")
+_citing_teasers = threading.Semaphore(3)          # (arXiv is asked politely: a few at a time)
+
+
+def _arxiv_id(a: str) -> str:
+    a = (a or "").strip()
+    if not _ARXIV_ID.fullmatch(a):
+        raise HTTPException(400, "Not an arXiv ID.")
+    return a
+
+
+@app.get("/api/citing-teaser")
+def citing_teaser(arxiv: str):
+    a = _arxiv_id(arxiv)
+    key = resolver.ref_key({"arxiv": a})
+    path = resolver.thumb_path(key)
+    if not path.exists():
+        neg = resolver.CACHE.get_entry("nothumb:" + key)
+        if neg is not None and (neg[0].get("reason") == "no figure" or neg[1] < resolver.DAY):
+            raise HTTPException(404, "No teaser.")
+        with _citing_teasers:
+            if not path.exists():
+                jpeg, pdf = None, None
+                page = resolver.fetch_arxiv_html(a)            # 1) arXiv HTML: the authors' own Figure 1
+                if page:
+                    jpeg = teaser_from_html(page[0], page[1], resolver.fetch_bytes)
+                if jpeg is None:                               # 2) the PDF: the region above "Figure 1"
+                    pdf = resolver.download_pdf([f"https://arxiv.org/pdf/{a}"], max_bytes=60_000_000)
+                    res = extract_teaser(pdf) if pdf else None
+                    jpeg = res[0] if res else None
+                if not jpeg:
+                    resolver.CACHE.put("nothumb:" + key, {"reason": "no figure" if pdf else "download failed"})
+                    raise HTTPException(404, "No teaser.")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(jpeg)
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
+
+
+class CitingIn(BaseModel):
+    arxiv: str
+    title: str = ""
+    authors: list[str] = []
+    venue: str | None = None
+    year: int | None = None
+
+
+@app.post("/api/jobs/{job_id}/cited-by/open")
+def open_citing(job_id: str, body: CitingIn):
+    job = _job(job_id)
+    a = _arxiv_id(body.arxiv)
+    key = resolver.ref_key({"arxiv": a})
+    with _open_lock:
+        if OPENED.get(key) in JOBS and JOBS[OPENED[key]].status != "error":
+            return {"id": OPENED[key]}
+    found = library.match(None, a, (body.title,) if body.title else ())
+    try:
+        data = library.pdf(found) if found else None
+    except OSError:
+        data = None
+    if not data:
+        path = _cited_file(key)                    # (downloaded once, kept until the paper is in the library)
+        if path.exists():
+            data = path.read_bytes()
+        else:
+            data = resolver.download_pdf([f"https://arxiv.org/pdf/{a}"])
+            if not data:
+                raise HTTPException(404, "Could not download it from arXiv.")
+            PDF_DIR.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+    out = _start(body.title or a, data, source=", ".join(filter(None, [body.title, "citing paper"])))
+    new = JOBS[out["id"]]
+    new.ref_key, new.cites = key, job.paper.get("title")
+    new.known = {"authors": body.authors, "venue": body.venue, "year": body.year}
+    with _open_lock:
+        OPENED[key] = out["id"]
+    return out
 
 
 @app.get("/api/jobs/{job_id}/library")
