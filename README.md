@@ -63,8 +63,8 @@ and click *Open Anyway*.
    uv run python -m paper_map
    ```
 
-Your browser opens at http://127.0.0.1:8765. Drop a PDF on the page, pick one with **Choose PDF…**, or type an arXiv ID
-or PDF link (e.g. `2304.02643`). Options: `--port 9000`, `--no-browser`, `--host 0.0.0.0` (reachable from other
+Your browser opens at http://127.0.0.1:8765. Drop a PDF on the page, or click **Add paper** to pick one or type an arXiv
+ID or PDF link (e.g. `2304.02643`). Options: `--port 9000`, `--no-browser`, `--host 0.0.0.0` (reachable from other
 computers in your network; there is no login, so only on networks you trust). To update: `git pull` and start again.
 
 **Where things are kept.** Open **Settings** (the gear) and choose a **library folder**, ideally inside a private
@@ -86,10 +86,17 @@ builds and their tests have passed, it is published with the downloads.
 
 ## Using it
 
+The **start page** (the house in the top bar) leads to your library, notes and ideas, and lists the papers you visited
+last; a click opens one again. The list is kept in the library folder, so it is the same on all your computers.
+
 **Reader / Notes / Review** in the top bar switches views.
 
 - **Reader**: the paper with a card next to every citation and a line to it. Papers cited together share one box.
+  With **Cards** switched off, the card shows below a citation while you hover it.
   Zoom with Ctrl + wheel or `+` / `-`; hold Ctrl and drag to pan.
+  The page buttons at the bottom right (or the keys `1` to `4`) put up to 4 pages next to each other. There are no
+  margins then: hover a citation to see its card, and a highlighted text to see its note.
+  Press `F` (or the button beside the zoom) for fullscreen; move the pointer to the top edge for the top bar.
 - **Notes**: select text to write a note; press Enter to save it (Shift+Enter for a new line). It moves into the
   margin beside its text. Pick a colour first to set the category. For a figure or formula, click **Box note** (or
   press `B`), drag a box around it and write; Esc cancels. The notes view shows that part of the page with the note.

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
 import sys
@@ -20,9 +21,10 @@ from urllib.parse import urljoin
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from PIL import Image
 from pydantic import BaseModel
 
-from . import __version__, abstracts, ideas, library, papermeta, resolver, venues
+from . import __version__, abstracts, history, ideas, library, papermeta, resolver, venues
 from .pdfparse import parse_pdf
 from .html_teaser import teaser_from_html
 from .teaser import extract_teaser, teaser_from_box
@@ -47,13 +49,22 @@ WORKERS = 8
 IDLE_PAUSE = 90.0   # seconds without a poll after which a job's remaining lookups wait
 
 
+def _jpeg(pix, quality: int) -> bytes:
+    """A pixmap (RGB) as a JPEG. With Pillow: several times faster than PyMuPDF's own encoder (which takes most of
+    a second for a large page), and other threads can run meanwhile."""
+    out = io.BytesIO()
+    Image.frombuffer("RGB", (pix.width, pix.height), pix.samples_mv, "raw", "RGB", pix.stride, 1).save(
+        out, "JPEG", quality=quality, subsampling=0)
+    return out.getvalue()
+
+
 def _region_jpeg(page, rect: list[float]) -> bytes:
     """A part of a page as an image (rect: x0, y0, x1, y1 in PDF points), sharp enough to read a formula."""
     clip = pymupdf.Rect(rect).normalize() & page.rect
     if clip.is_empty or clip.width < 1 or clip.height < 1:
         raise ValueError("empty region")
     k = min(3.0, 1800 / clip.width, 2400 / clip.height)
-    return page.get_pixmap(matrix=pymupdf.Matrix(k, k), clip=clip, alpha=False).tobytes("jpeg", jpg_quality=92)
+    return _jpeg(page.get_pixmap(matrix=pymupdf.Matrix(k, k), clip=clip, alpha=False), 92)
 
 
 _URL_RE = re.compile(r"^(?:https?://|www\.)[^\s<>]{4,}", re.I)
@@ -152,13 +163,17 @@ class Job:
         with self._doc_lock:
             page = self._page(n)
             key = (n, width, self.supp_v if n >= len(self._doc) else 0)
-            if key not in self._pages:
-                pix = page.get_pixmap(matrix=pymupdf.Matrix(width / page.rect.width, width / page.rect.width),
-                                      alpha=False)
-                self._pages[key] = pix.tobytes("jpeg", jpg_quality=88)
-                if len(self._pages) > 80:                  # keep memory bounded
-                    self._pages.pop(next(iter(self._pages)))
-            return self._pages[key]
+            if key in self._pages:
+                return self._pages[key]
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(width / page.rect.width, width / page.rect.width),
+                                  alpha=False)
+        img = _jpeg(pix, 88)                               # (the document is free for the next page meanwhile)
+        with self._doc_lock:
+            if key[2] in (0, self.supp_v):                 # (not of a supplement replaced meanwhile)
+                self._pages[key] = img
+            while len(self._pages) > 80:                   # keep memory bounded
+                self._pages.pop(next(iter(self._pages)))
+        return img
 
     def region(self, n: int, rect: list[float]) -> bytes:
         """A part of page n, for a note on a box."""
@@ -1303,6 +1318,66 @@ def get_library_card(key: str):
 @app.get("/api/library/{key}/details")
 def get_library_details(key: str):
     return library.details(_lib_key(key))
+
+
+# ---- the papers visited last (the start page), kept in the library folder (history.py)
+@app.get("/api/history")
+def get_history():
+    return {"papers": history.papers()}
+
+
+@app.post("/api/jobs/{job_id}/visit")
+def visit_job(job_id: str):
+    """The paper is on the screen."""
+    job = _job(job_id)
+    i = library.info(job.key)
+    known = job.known or {}
+    ref = job.ref_key or i.get("ref_key")
+    history.visit({"key": job.key, "title": i.get("title") or job.paper.get("title") or job.name,
+                   "authors": i.get("authors") or known.get("authors") or job.authors, "venue": i.get("venue") or known.get("venue"),
+                   "year": i.get("year") or known.get("year"), "arxiv": i.get("arxiv"), "ref": ref})
+    if not i.get("authors") and not known.get("authors") and job.authors is None:
+        history.set_authors(job.key, get_authors(job_id)["authors"])        # (looking them up can take a moment)
+    return {"ok": True}
+
+
+@app.post("/api/history/{key}/open")
+def open_visited(key: str):
+    """Open a visited paper: from the library, or (one only read, not saved) from its copy in the cache or online."""
+    v = history.get(key)
+    if not v:
+        raise HTTPException(404, "It is not in the list any more.")
+    if library.has(key):
+        return open_library_paper(key)
+    live = [j for j in JOBS.values() if j.key == key and j.status != "error"]
+    if live:
+        return {"id": max(live, key=lambda j: j.started).id}
+    ref = v.get("ref")
+    arxiv = v.get("arxiv") or (ref[6:].replace("_", ".") if ref and ref.startswith("arxiv_") else None)
+    found = library.match(ref, arxiv, (v.get("title"),))     # added meanwhile (another copy of it)
+    if found and library.has(found):
+        return open_library_paper(found)
+    if not ref:
+        raise HTTPException(404, "This paper is no longer in the library.")
+    data = _cited_pdf({"title": v.get("title"), **({"arxiv": arxiv} if arxiv else {})}, ref)
+    out = _start(v.get("title") or "paper.pdf", data, source=", ".join(filter(None, [v.get("title"), "cited paper"])))
+    new = JOBS[out["id"]]
+    new.ref_key, new.known = ref, {"authors": v.get("authors") or [], "venue": v.get("venue"), "year": v.get("year")}
+    with _open_lock:
+        OPENED[ref] = out["id"]
+    return out
+
+
+@app.delete("/api/history/{key}")
+def delete_visited(key: str):
+    history.remove(key)
+    return {"ok": True}
+
+
+@app.delete("/api/history")
+def delete_history():
+    history.clear()
+    return {"ok": True}
 
 
 # ---- ideas (the Ideas page): notes of your own, kept in the library folder (ideas.py)

@@ -164,7 +164,7 @@ function closeStart() {
 function resetPaper() {
   clearTimeout(state.pollTimer);
   Object.assign(state, { jobId: null, version: 0, status: null, paper: null, sections: [], citations: [], refs: new Map(), selected: null, abstracts: new Map(), authorKeys: new Set() });
-  $("#reader-doc").innerHTML = ""; READER.built = null; READER.items = [];
+  $("#reader-doc").innerHTML = ""; hideCite(); READER.built = null; READER.items = [];
   $("#empty").classList.remove("overlay"); $("#btn-close-start").hidden = true;
   closePanel();
   $("#controls").hidden = true; $("#viewmode").hidden = true; $("#btn-save-paper").hidden = true; $("#zoom-ui").hidden = true; $("#note-palette").hidden = true;
@@ -251,15 +251,17 @@ async function poll() {
     if (!res.ok) throw new Error(data.detail || res.statusText);
   } catch (e) {
     if (id !== state.jobId) return;
-    $("#empty").hidden = false; $("#paper-info").hidden = true;
-    showEmptyError(e.message);
+    if (state.paper) {                 // on the screen already: it stays there
+      toast(/^Unknown job/.test(e.message) ? "The app was restarted: open this paper again to go on." : `No answer from the app: ${e.message}`, 6000);
+      return;
+    }
+    paperFailed(/^Unknown job/.test(e.message) ? "That paper is not open any more, as the app was restarted. Open it again below." : `The paper could not be shown: ${e.message}`);
     return;
   }
   if (id !== state.jobId) return;
   state.status = data.status;
   if (data.status === "error") {
-    $("#empty").hidden = false; $("#paper-info").hidden = true;
-    showEmptyError(data.error || "Processing failed.");
+    paperFailed(data.error || "The paper could not be read.");
     return;
   }
   if (data.status !== "parsing" && !state.paper && data.paper) {
@@ -272,6 +274,7 @@ async function poll() {
     $("#paper-title").textContent = data.paper.title;
     $("#paper-title").title = data.paper.title + (data.paper.method === "text" ? "  (no hyperlinks found: citations matched from text)" : "");
     $("#controls").hidden = false; $("#viewmode").hidden = false; $("#zoom-ui").hidden = false;
+    noteVisit(id);
     checkPaperSaved();
     checkPaperReading();
     state.inLib = new Set();
@@ -397,6 +400,7 @@ function fillCard(c, r) {
     <div class="thumb">${thumb}${pending ? '<span class="spin"></span>' : ""}${shared.length ? `<span class="same-author" title="Same author as this paper: ${esc(shared.join(", "))}">${SAME_AUTHOR_ICON}</span>` : ""}</div>
     <div class="meta">
       <div class="title">${esc(d.title || r.parsed.raw)}</div>
+      ${c.classList.contains("cite-card") ? `<div class="cite-authors">${authorsHtml(refAuthors(r), r.parsed.authors)}</div>` : ""}
       <div class="sub">
         ${d.venue ? `<span class="venue" style="background:${venueColor(d.venue)}">${esc(d.venue)}</span>` : `<span class="venue none">—</span>`}
         <span class="year">${esc(d.year || "")}</span>
@@ -757,16 +761,17 @@ setupCitedBy();
 setupReading();
 setupAllNotes();
 setupNoPdf();
+setupStart();
 setupIdeas();
 loadNotePrefs();
-// the address says what is shown: #library, #notes (all notes), #ideas, #nopdf (papers without a PDF), #settings, or
+// the address says what is shown: nothing or #start (the start page), #library, #notes (all notes), #ideas, #nopdf (papers without a PDF), #settings, or
 // #job=<id> (a paper)
 function loadFromHash() {
   const page = location.hash.replace(/^#/, "");
-  if (["library", "notes", "ideas", "settings", "nopdf"].includes(page)) { showPage(page); return; }
+  if (["start", "library", "notes", "ideas", "settings", "nopdf"].includes(page)) { showPage(page); return; }
   showPage(null);
   const m = location.hash.match(/job=(\w+)/);
-  if (!m) { if (!state.paper && !state.jobId) { $("#empty").hidden = false; } return; }
+  if (!m) return;
   if (m[1] === state.jobId) return;
   const prev = state.trail.at(-1);
   if (!loadFromHash.first) state.mode = "reader";        // (the page itself being loaded: the view it was in)

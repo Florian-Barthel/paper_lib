@@ -284,6 +284,10 @@ def _merge_copy(src: Path, dst: Path) -> int:
         a, b = _read(src / DATA / name, {}), _read(dst / DATA / name, {})
         if isinstance(a, dict) and isinstance(b, dict) and {**a, **b} != b:
             _write(dst / DATA / name, {**a, **b})
+    for h in (src / DATA / "history").glob("*.json"):                  # visited papers (history.py)
+        if not (dst / DATA / "history" / h.name).exists():
+            (dst / DATA / "history").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(h, dst / DATA / "history" / h.name)
     if (src / DATA / "map-layout.json").exists() and not (dst / DATA / "map-layout.json").exists():
         shutil.copy2(src / DATA / "map-layout.json", dst / DATA / "map-layout.json")
     return n

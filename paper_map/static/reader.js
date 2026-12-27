@@ -30,7 +30,9 @@ const READER = {
   lastColor: "yellow",   // the selected color: new notes get it
   activeColors: ["yellow", "green", "red"],   // the colors offered (palette in the reader, note pickers)
   notesGroup: "section", // notes page: "section" or "category"
-  zoom: 1,          // CSS zoom of the whole document (pages, cards and lines together)
+  perRow: 1,        // pages next to each other (1 to 4). From 2 on there are no margins: cited papers show
+                    // when their number is hovered, notes when their text is
+  zoom: 1,          // CSS zoom of the whole document (pages, cards and lines together), one per perRow
   MIN_ZOOM: 0.3,
   MAX_ZOOM: 4,
 };
@@ -65,7 +67,53 @@ try {
   READER.showCards = localStorage.getItem("paper-map-show-cards") !== "0";
   READER.showNotes = localStorage.getItem("paper-map-show-notes") !== "0";
 } catch { /* private window */ }
-try { READER.zoom = Math.min(READER.MAX_ZOOM, Math.max(READER.MIN_ZOOM, +localStorage.getItem("paper-map-reader-zoom") || 1)); } catch { /* private window */ }
+const zoomKey = () => "paper-map-reader-zoom" + (READER.perRow > 1 ? `-${READER.perRow}` : "");
+function savedZoom() {
+  try { return Math.min(READER.MAX_ZOOM, Math.max(READER.MIN_ZOOM, +localStorage.getItem(zoomKey()) || 1)); } catch { return 1; }    // private window
+}
+try { READER.perRow = Math.min(4, Math.max(1, Math.round(+localStorage.getItem("paper-map-pages-per-row")) || 1)); } catch { /* private window */ }
+READER.zoom = savedZoom();
+
+// pages side by side: no room for margins
+const sideBySide = () => READER.perRow > 1;
+// a note shown below its text instead of in the margin: while it is written, and always with pages side by side
+const noteBelow = (note) => note.inline || sideBySide();
+
+function setPagesPerRow(n) {
+  n = Math.min(4, Math.max(1, n));
+  if (n !== READER.perRow) {
+    READER.perRow = n;
+    READER.zoom = savedZoom();
+    try { localStorage.setItem("paper-map-pages-per-row", String(n)); } catch { /* private window */ }
+    buildReader();
+  }
+  showPagesPerRow();
+}
+
+function showPagesPerRow() {
+  document.body.classList.toggle("side-by-side", sideBySide());
+  document.querySelectorAll("#pages-ui button").forEach((b) => {
+    b.classList.toggle("on", +b.dataset.v === READER.perRow);
+    b.setAttribute("aria-pressed", String(+b.dataset.v === READER.perRow));
+  });
+}
+
+// where in the paper the reader is: the page at the top of the window and how far down it is scrolled.
+// Kept while nothing is scrolled, so going from one page to four and back returns to the same page.
+function readerPlace() {
+  const root = $("#reader"), was = READER.place;
+  if (was && was.job === state.jobId && Math.abs(root.scrollTop - was.top) < 2) return was;
+  const y = root.scrollTop / (parseFloat($("#reader-doc").style.zoom) || 1);
+  const page = READER.pageBoxes.findIndex((b) => b.y + b.h + READER.PAGE_GAP > y);
+  if (page < 0 || root.scrollTop < 2) return { page: 0, frac: null };
+  return { page, frac: (y - READER.pageBoxes[page].y) / READER.pageBoxes[page].h };
+}
+
+// pages side by side and zoomed in: the sideways scroll that brings a page into view
+function pageScrollLeft(n) {
+  const b = READER.pageBoxes[n];
+  return sideBySide() && b ? { left: Math.max(0, (b.x + b.w / 2) * READER.zoom - $("#reader").clientWidth / 2) } : {};
+}
 
 // views: "reader" (the paper), "notes" (the notes list) or "review" (the review form, see review.js)
 const readerOn = () => state.mode === "reader";
@@ -98,13 +146,15 @@ function buildReader() {
   const pages = state.paper.pages || [];
   const root = $("#reader");
   const doc = $("#reader-doc");
-  const keep = READER.built === state.jobId && root.scrollHeight ? root.scrollTop / root.scrollHeight : 0;
+  const place = READER.built === state.jobId ? readerPlace() : { page: 0, frac: null };
   READER.built = state.jobId;
+  hideCite();
 
   // --- geometry (at zoom 1; zooming scales the finished document). Two-column papers get a margin on each side (left column -> left margin), if the
   // window is wide enough; otherwise all cards go in one margin on the right. Each margin has
   // MAX_COLS columns of cards; the page takes the remaining width (the reader scrolls sideways if the
-  // window is too narrow for that).
+  // window is too narrow for that). Pages side by side share the window's width, without margins.
+  const per = READER.perRow, multi = per > 1;
   const avail = root.clientWidth;
   const STEP = CW + READER.CARD_GAP;
   const span = (k) => (k ? k * STEP - READER.CARD_GAP : 0);
@@ -112,25 +162,30 @@ function buildReader() {
   const mainPages = supp ? pages.slice(0, supp.start) : pages;      // supplementary pages don't decide the layout
   const twoCol = mainPages.filter((p) => p[2] === 2).length >= Math.max(1, mainPages.length / 3);
   const fixed = (sides, n) => 2 * READER.PAD + sides * (READER.GUTTER + span(n));
-  const both = twoCol && avail - fixed(2, 1) >= READER.MIN_PAGE;
+  const both = !multi && twoCol && avail - fixed(2, 1) >= READER.MIN_PAGE;
   const sides = both ? 2 : 1;
   const cols = READER.MAX_COLS;
-  const pageW = Math.max(600, Math.min(980, avail - fixed(sides, cols)));
+  const pageW = multi ? Math.max(120, Math.min(980, (avail - 2 * READER.PAD - (per - 1) * READER.PAGE_GAP) / per))
+    : Math.max(600, Math.min(980, avail - fixed(sides, cols)));
+  const rowW = per * pageW + (per - 1) * READER.PAGE_GAP;
   const total = pageW + sides * (READER.GUTTER + span(cols));
   // the page sits in the middle of the window; with cards on one side only, it moves left just as far as
   // needed to fit that margin
-  const left = both ? Math.max(READER.PAD, (avail - total) / 2) + span(cols) + READER.GUTTER
+  const left = multi ? Math.max(READER.PAD, (avail - rowW) / 2) : both ? Math.max(READER.PAD, (avail - total) / 2) + span(cols) + READER.GUTTER
     : Math.max(READER.PAD, Math.min((avail - pageW) / 2, avail - total - READER.PAD));
   const marginX = left + pageW + READER.GUTTER;          // first column of the right margin
   const marginL = left - READER.GUTTER - CW;             // first column of the left margin
-  let y = READER.PAD;
+  let y = READER.PAD, col = 0, rowH = 0;
+  const endRow = () => { if (col) y += rowH + READER.PAGE_GAP; col = rowH = 0; };
   READER.suppY = null;
   READER.pageBoxes = pages.map(([w, h], n) => {
-    if (supp && n === supp.start) { READER.suppY = y; y += READER.SUPP_GAP; }    // room for the divider
-    const box = { x: left, y, w: pageW, h: pageW * h / w, scale: pageW / w };
-    y += box.h + READER.PAGE_GAP;
+    if (supp && n === supp.start) { endRow(); READER.suppY = y; y += READER.SUPP_GAP; }    // room for the divider
+    const box = { x: left + col * (pageW + READER.PAGE_GAP), y, w: pageW, h: pageW * h / w, scale: pageW / w };
+    rowH = Math.max(rowH, box.h);
+    if (++col === per) endRow();
     return box;
   });
+  endRow();
   READER.docH = y;
   READER.cols = cols;
   READER.both = both;
@@ -179,12 +234,13 @@ function buildReader() {
   READER.blocks = blocks;
 
   // --- DOM
-  const docW = Math.max(avail, marginX + span(cols) + READER.PAD);
+  const docW = multi ? Math.max(avail, left + rowW + READER.PAD) : Math.max(avail, marginX + span(cols) + READER.PAD);
+  READER.docW = docW;
   doc.style.width = docW + "px";
   doc.style.zoom = READER.zoom;
   const html = [];
   if (READER.suppY != null) {
-    html.push(`<div class="r-supp-head" style="left:${left}px;top:${READER.suppY}px;width:${pageW}px;height:${READER.SUPP_GAP - READER.PAGE_GAP}px">
+    html.push(`<div class="r-supp-head" style="left:${left}px;top:${READER.suppY}px;width:${rowW}px;height:${READER.SUPP_GAP - READER.PAGE_GAP}px">
       <span>Supplementary material</span><small>${esc(supp.name || "")} · ${supp.pages} page${supp.pages === 1 ? "" : "s"}</small></div>`);
   }
   READER.pageBoxes.forEach((b, n) => {
@@ -201,16 +257,16 @@ function buildReader() {
       html.push(`<div class="r-mark" data-i="${i}" data-b="${it.block}" data-ref="${it.ref}" style="left:${pb.x + r[0] * pb.scale - 1}px;top:${pb.y + r[1] * pb.scale - 1}px;width:${(r[2] - r[0]) * pb.scale + 2}px;height:${(r[3] - r[1]) * pb.scale + 2}px"></div>`);
     }
   });
-  blocks.forEach((bl, bi) => { if (bl.items.length > 1) html.push(`<div class="r-box" data-b="${bi}"></div>`); });
-  const lines = blocks.map((bl, bi) => `<path data-b="${bi}" class="r-link"/>`);    // one curve per block
-  items.forEach((it, i) => {            // dashed lead from the citation to the page edge, shown on hover
+  if (!multi) blocks.forEach((bl, bi) => { if (bl.items.length > 1) html.push(`<div class="r-box" data-b="${bi}"></div>`); });
+  const lines = multi ? [] : blocks.map((bl, bi) => `<path data-b="${bi}" class="r-link"/>`);    // one curve per block
+  if (!multi) items.forEach((it, i) => {            // dashed lead from the citation to the page edge, shown on hover
     const pb = READER.pageBoxes[it.page];
     const r = it.rects[0], L = it.side === "l";
     const mx = pb.x + (L ? r[0] : r[2]) * pb.scale, ex = L ? pb.x : pb.x + pb.w;
     lines.push(`<path data-i="${i}" class="r-lead" d="M${mx},${it.y} L${ex},${it.y}"/>`);
   });
   doc.innerHTML = `<svg class="r-svg" width="${docW}" height="${READER.docH}">${lines.join("")}</svg>` + html.join("");
-  items.forEach((it, i) => {
+  if (!multi) items.forEach((it, i) => {
     const c = document.createElement("div");
     c.className = "card r-card small";
     c.dataset.ref = it.ref;
@@ -228,12 +284,16 @@ function buildReader() {
   markLibraryCards();
   doc.classList.toggle("hide-cards", !READER.showCards);
   doc.classList.toggle("hide-notes", !READER.showNotes);
+  doc.classList.toggle("multi", multi);
   if (READER.notesJob !== state.jobId) loadNotes();
   renderNotes();
   layoutReader();
   watchText();
-  root.scrollTop = keep * root.scrollHeight;      // a new paper starts at the top
-  root.scrollLeft = Math.max(0, (left + pageW / 2) * READER.zoom - avail / 2);     // page in the middle
+  const at = READER.pageBoxes[place.page];         // a new paper starts at the top
+  root.scrollTop = at && place.frac != null ? Math.max(0, (at.y + place.frac * at.h) * READER.zoom) : 0;
+  READER.place = { ...place, job: state.jobId, top: root.scrollTop };
+  root.scrollLeft = multi && rowW * READER.zoom > avail ? (left - READER.PAD / 2) * READER.zoom      // from the first page on
+    : Math.max(0, (left + rowW / 2) * READER.zoom - avail / 2);                                      // in the middle
   showReaderZoom();
 }
 
@@ -283,8 +343,8 @@ async function fillLinks(layer) {
 function jumpTo(p, y) {
   const pb = READER.pageBoxes[p], root = $("#reader");
   if (!pb) return;
-  (READER.back ||= []).push(root.scrollTop);
-  root.scrollTo({ top: Math.max(0, (pb.y + y * pb.scale) * READER.zoom - 90), behavior: "smooth" });
+  (READER.back ||= []).push({ top: root.scrollTop, left: root.scrollLeft });
+  root.scrollTo({ ...pageScrollLeft(p), top: Math.max(0, (pb.y + y * pb.scale) * READER.zoom - 90), behavior: "smooth" });
   toast("Alt + ← to go back", 2500);
 }
 
@@ -449,18 +509,18 @@ function renderNotes() {
       doc.appendChild(m);
     }
     const link = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    link.setAttribute("class", "r-note-link" + (note.inline ? " inline" : ""));
+    link.setAttribute("class", "r-note-link" + (noteBelow(note) ? " inline" : ""));
     link.dataset.n = note.id;
     svg.appendChild(link);
     // dashed lead from the highlighted text to the page edge, shown on hover (like a citation's)
     const L = side === "l", ly = pb.y + (y0 + y1) / 2 * pb.scale;
     const lead = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    lead.setAttribute("class", "r-note-lead" + (note.inline ? " inline" : ""));
+    lead.setAttribute("class", "r-note-lead" + (noteBelow(note) ? " inline" : ""));
     lead.dataset.n = note.id;
     lead.setAttribute("d", `M${pb.x + (L ? x0 : x1) * pb.scale},${ly} L${L ? pb.x : pb.x + pb.w},${ly}`);
     svg.appendChild(lead);
     const el = document.createElement("div");
-    el.className = "r-note" + (note.box ? " box" : "") + (note.draft ? " draft" : "") + (note.inline ? " inline" : "");
+    el.className = "r-note" + (note.box ? " box" : "") + (note.draft ? " draft" : "") + (noteBelow(note) ? " inline" : "") + (note.inline ? " writing" : "");
     el.dataset.n = note.id;
     el.innerHTML = `<textarea rows="1" placeholder="Write a note…" spellcheck="true"></textarea>
       <button class="r-note-color" title="Color / category" aria-label="Color"></button>
@@ -682,12 +742,15 @@ function removeNote(id) {
   if (!note.draft) saveNotes();
 }
 
-// a written note leaves its place below the text for the margin
+// a written note leaves its place below the text for the margin (with pages side by side it closes, and shows
+// again when its text is hovered)
 function toMargin(note) {
   if (!note.inline || !READER.notes.includes(note)) return;
   note.inline = false;
   const bl = noteBlockById.get(note.id);
   if (!bl) return;
+  bl.el.classList.remove("writing");
+  if (sideBySide()) return;
   $("#reader-doc").querySelectorAll(`[data-n="${note.id}"]`).forEach((e) => e.classList.remove("inline"));
   fitNote(bl.el.querySelector("textarea"));
   layoutReader();
@@ -849,6 +912,7 @@ function setReaderShow(what, on) {
   const doc = $("#reader-doc");
   doc.classList.toggle("hide-cards", !READER.showCards);
   doc.classList.toggle("hide-notes", !READER.showNotes);
+  hideCite();
   if (what === "showNotes" && !on) dropEmptyNotes(null);
   renderNotePalette();
   layoutReader();
@@ -982,7 +1046,7 @@ function showNoteInReader(id) {
   const bl = READER.noteBlocks.find((b) => b.note.id === id);
   if (!bl) return;
   const root = $("#reader");
-  root.scrollTo({ top: Math.max(0, bl.y * READER.zoom - root.clientHeight / 2), behavior: "auto" });
+  root.scrollTo({ ...pageScrollLeft(bl.page), top: Math.max(0, bl.y * READER.zoom - root.clientHeight / 2), behavior: "auto" });
   const flash = () => root.querySelectorAll(`[data-n="${id}"]`).forEach((m) => m.classList.toggle("hot"));
   flash();
   setTimeout(flash, 1600);
@@ -1031,8 +1095,9 @@ function suppVersion(n) {
 function pageSrc(n) {
   const b = READER.pageBoxes[n];
   const dpr = Math.min(2, window.devicePixelRatio || 1), sv = suppVersion(n);
-  return `/api/jobs/${state.jobId}/page/${n}?w=${Math.min(3200, Math.round(b.w * dpr * READER.zoom))}${sv ? "&s=" + sv : ""}`;
+  return `/api/jobs/${state.jobId}/page/${n}?w=${pageImgW(b.w * dpr * READER.zoom)}${sv ? "&s=" + sv : ""}`;
 }
+const pageImgW = (w) => Math.max(400, Math.min(3200, Math.ceil(w / 200 - 0.02) * 200));     // the server's sizes
 
 function showReaderZoom() {
   if (readerOn()) $("#zoom-level").textContent = Math.round(READER.zoom * 100) + "%";
@@ -1054,27 +1119,57 @@ function readerZoomAt(factor, cx, cy) {
   const d1 = doc.getBoundingClientRect();
   root.scrollLeft += d1.left + px * z1 - cx;
   root.scrollTop += d1.top + py * z1 - cy;
-  try { localStorage.setItem("paper-map-reader-zoom", String(z1)); } catch { /* private window */ }
+  try { localStorage.setItem(zoomKey(), String(z1)); } catch { /* private window */ }
   showReaderZoom();
   // once zooming pauses, swap in page images with enough pixels for the new size
   clearTimeout(sharpenTimer);
-  sharpenTimer = setTimeout(sharpenPages, 250);
+  sharpenTimer = setTimeout(sharpenPages, 150);
 }
 
 function readerZoomTo(z) { readerZoomAt(z / READER.zoom); }
 
+// Pages in view get images with enough pixels for the zoom, the one in the middle of the window first, two at a
+// time; those just outside follow. A page further away keeps its image until it is scrolled near (called again
+// then). An image that is sharp enough already stays when zooming out.
+const SHARPEN = { loading: new Map() };       // src -> the image being loaded
 function sharpenPages() {
-  const root = $("#reader"), rr = root.getBoundingClientRect();
+  if (!readerOn() || !state.paper) return;
+  const root = $("#reader"), rr = root.getBoundingClientRect(), near = root.clientHeight * 0.6;
+  const cx = (rr.left + rr.right) / 2, cy = (rr.top + rr.bottom) / 2;
+  const width = (src) => +(/[?&]w=(\d+)/.exec(src || "")?.[1] || 0);
+  const want = [];
   $("#reader-doc").querySelectorAll(".r-page").forEach((img, n) => {
-    const src = pageSrc(n);
-    if (img.getAttribute("src") === src) return;
+    const src = pageSrc(n), has = img.getAttribute("src");
+    if (width(has) >= width(src)) return;
+    if (!img.naturalWidth && !img.complete) {               // nothing shown yet: only this size is loaded, when it comes near
+      img.src = src;
+      return;
+    }
     const r = img.getBoundingClientRect();
-    const visible = r.bottom > rr.top - 400 && r.top < rr.bottom + 400;
-    if (!visible || !img.complete) { img.src = src; return; }     // loads when scrolled to
-    const pre = new Image();                                      // no flash: swap once loaded
-    pre.onload = () => { if (pageSrc(n) === src) img.src = src; };
-    pre.src = src;
+    if (r.bottom < rr.top - near || r.top > rr.bottom + near) return;
+    const inView = r.bottom > rr.top && r.top < rr.bottom && r.right > rr.left && r.left < rr.right;
+    const away = Math.max(0, r.left - cx, cx - r.right) + Math.max(0, r.top - cy, cy - r.bottom);
+    want.push({ img, n, src, rank: away + (inView ? 0 : 1e6) });
   });
+  want.sort((a, b) => a.rank - b.rank);
+  // sizes no longer wanted (zoomed on meanwhile) are dropped, so they are not waited for
+  const now = new Set(want.map((w) => w.src));
+  for (const [src, pre] of SHARPEN.loading) if (!now.has(src)) { pre.onload = pre.onerror = null; pre.src = ""; SHARPEN.loading.delete(src); }
+  for (const { img, n, src } of want) {
+    if (SHARPEN.loading.size >= 2) break;
+    if (SHARPEN.loading.has(src)) continue;
+    const pre = new Image();                                // no flash: swap once loaded
+    SHARPEN.loading.set(src, pre);
+    pre.onload = async () => {
+      try { await pre.decode(); } catch { /* shown all the same */ }
+      if (SHARPEN.loading.get(src) !== pre) return;
+      SHARPEN.loading.delete(src);
+      if (img.isConnected && width(src) > width(img.getAttribute("src")) && src.includes(`/jobs/${state.jobId}/`)) img.src = src;
+      sharpenPages();                                       // the next one
+    };
+    pre.onerror = () => SHARPEN.loading.delete(src);
+    pre.src = src;
+  }
 }
 
 // Position the cards (all small) as close to their citation as possible: ideally the middle of the
@@ -1093,7 +1188,7 @@ function layoutReader() {
   const { items, cols } = READER;
   const H = READER.SMALL_H, gap = READER.SMALL_GAP;
   // paper cards and notes share the margins (each can be hidden)
-  const blocks = [...(READER.showCards ? READER.blocks : []), ...(READER.showNotes ? READER.noteBlocks.filter((b) => !b.note.inline) : [])]
+  const blocks = [...(READER.showCards && !sideBySide() ? READER.blocks : []), ...(READER.showNotes ? READER.noteBlocks.filter((b) => !noteBelow(b.note)) : [])]
     .sort((a, b) => a.y - b.y);
 
   // sizes, wanted tops, and the page range each block should stay in
@@ -1224,14 +1319,15 @@ function layoutReader() {
     bl.linkEl.setAttribute("d", path);
     bl.linkEl.style.d = `path("${path}")`;
   }
-  // notes being written: right below the last line of their text, inside the page
+  // notes being written (all notes, with pages side by side): right below the last line of their text, inside the page
   for (const bl of READER.noteBlocks) {
-    if (!bl.note.inline) continue;
+    if (!noteBelow(bl.note)) continue;
     const rects = bl.note.rects.filter((r) => READER.pageBoxes[r[0]]);
     const last = rects.reduce((a, r) => (r[0] > a[0] || (r[0] === a[0] && r[4] > a[4]) ? r : a), rects[0]);
     const pb = READER.pageBoxes[last[0]];
     const w = parseFloat(bl.el.style.width) || 200;
-    const x = Math.max(pb.x + 4, Math.min(pb.x + last[1] * pb.scale, pb.x + pb.w - w - 4));
+    const right = sideBySide() ? READER.docW : pb.x + pb.w;       // (a narrow page: the note may reach over the next one)
+    const x = Math.max(sideBySide() ? 4 : pb.x + 4, Math.min(pb.x + last[1] * pb.scale, right - w - 4));
     const y = pb.y + last[4] * pb.scale + 6;
     Object.assign(bl.el.style, { left: x + "px", top: y + "px" });
     bottom = Math.max(bottom, y + bl.el.offsetHeight + READER.PAD);
@@ -1255,26 +1351,150 @@ function readerHighlight(key) {          // "i<item>" or "b<block>" or null
   doc.querySelectorAll(sel).forEach((e) => e.classList.add("hot"));
 }
 
+// ---- the cited paper right below its number, while the number is hovered: when there are no cards in the margins
+// (Cards switched off, or pages side by side). The pointer can move onto the card;
+// a click on it opens the paper's details, like a click on the number.
+const CITE = { mark: null, showT: 0, hideT: 0 };
+const citeOnHover = () => !READER.showCards || sideBySide();
+
+function hideCite() {
+  clearTimeout(CITE.showT);
+  clearTimeout(CITE.hideT);
+  CITE.showT = CITE.hideT = 0;
+  CITE.mark = null;
+  const pop = $("#cite-pop");
+  pop.hidden = true;
+  pop.replaceChildren();
+}
+
+function citeHover(e) {
+  const inPop = !!e?.target.closest?.("#cite-pop");
+  const mark = citeOnHover() && !inPop && !READER.boxMode && !e?.buttons ? e?.target.closest?.(".r-mark") : null;
+  if (inPop || (mark && mark === CITE.mark)) { clearTimeout(CITE.hideT); CITE.hideT = 0; return; }
+  clearTimeout(CITE.showT);
+  if (mark) {
+    const { clientX: x, clientY: y } = e;
+    CITE.showT = setTimeout(() => showCite(mark, x, y), 100);      // not for a pointer just passing over
+  } else if (CITE.mark && !CITE.hideT) CITE.hideT = setTimeout(hideCite, 220);     // time to reach the card
+}
+
+function showCite(mark, x, y) {
+  if (!mark.isConnected) return;
+  hideCite();
+  // a range like [3-7] is one spot for several papers
+  const refs = [...new Set([mark, ...document.elementsFromPoint(x, y).filter((m) => m.classList.contains("r-mark"))].map((m) => +m.dataset.ref))]
+    .filter((i) => state.refs.has(i)).sort((a, b) => a - b);
+  if (!refs.length) return;
+  const pop = $("#cite-pop");
+  pop.classList.toggle("several", refs.length > 1);
+  pop.replaceChildren(...refs.map((i) => {
+    const c = document.createElement("div");
+    c.className = "card cite-card";
+    c.dataset.ref = i;
+    fillCard(c, state.refs.get(i));
+    return c;
+  }));
+  markLibraryCards();
+  CITE.mark = mark;
+  pop.hidden = false;
+  const r = mark.getBoundingClientRect(), root = $("#reader").getBoundingClientRect(), panel = $("#panel");
+  const right = (panel.classList.contains("open") ? Math.min(root.right, innerWidth - panel.offsetWidth) : root.left + $("#reader").clientWidth) - 8;
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  const below = r.bottom + 6, above = r.top - 6 - h;
+  pop.style.left = Math.max(8, Math.min((r.left + r.right) / 2 - w / 2, right - w)) + "px";
+  // below the number; above it only where the window ends
+  pop.style.top = (below + h <= innerHeight - 8 ? below : above >= root.top + 4 ? above : Math.max(root.top + 4, innerHeight - 8 - h)) + "px";
+}
+
 // scroll so that a paper's citation (in a given section, if known) is in view
 function readerFocus(idx, secId) {
   const it = READER.items.find((x) => x.ref === idx && (secId == null || secId === "" || x.section === secId))
     || READER.items.find((x) => x.ref === idx);
   if (!it) return;
   const root = $("#reader");
-  root.scrollTo({ top: Math.max(0, it.y * READER.zoom - root.clientHeight / 2), behavior: "smooth" });
+  root.scrollTo({ ...pageScrollLeft(it.page), top: Math.max(0, it.y * READER.zoom - root.clientHeight / 2), behavior: "smooth" });
   const key = "i" + READER.items.indexOf(it);
   readerHighlight(key);
   setTimeout(() => { if (readerHot === key) readerHighlight(null); }, 1600);
 }
 
+// ---- fullscreen (F, or the button beside the zoom): the paper alone on the screen. The top bar slides in while
+// the pointer is at the top edge. Where the window can't go fullscreen, the paper still fills all of it.
+const fullscreenOn = () => document.body.classList.contains("fullscreen");
+
+function showFullscreen(on) {
+  document.body.classList.toggle("fullscreen", on);
+  if (!on) document.body.classList.remove("bar-shown");
+  const b = $("#btn-fullscreen");
+  b.classList.toggle("on", on);
+  b.setAttribute("aria-pressed", String(on));
+  b.title = on ? "Leave fullscreen (F or Esc)" : "Fullscreen: only the paper; the top bar comes when you move to the top edge (F)";
+  hideCite();
+}
+
+function toggleFullscreen() {
+  const on = !fullscreenOn();
+  showFullscreen(on);               // at once: some windows refuse real fullscreen, or never answer
+  try {
+    if (on) document.documentElement.requestFullscreen()?.catch(() => {});
+    else if (document.fullscreenElement) document.exitFullscreen()?.catch(() => {});
+  } catch { /* not possible here: only within the window */ }
+}
+
+function setupFullscreen() {
+  $("#btn-fullscreen").addEventListener("click", (e) => { e.currentTarget.blur(); toggleFullscreen(); });
+  document.addEventListener("fullscreenchange", () => showFullscreen(!!document.fullscreenElement));      // also Esc
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.isContentEditable || e.target.matches?.("input, textarea, select")) return;
+    if (e.key.toLowerCase() === "f" && (fullscreenOn() || (readerOn() && state.paper && !LIB.page))) { e.preventDefault(); toggleFullscreen(); }
+    // (in real fullscreen the browser takes Esc itself; here it first closes the side panel)
+    else if (e.key === "Escape" && fullscreenOn() && !document.fullscreenElement && !READER.boxMode && !$("#panel").classList.contains("open")) showFullscreen(false);
+  }, true);
+  document.addEventListener("mousemove", (e) => {
+    if (!fullscreenOn() || e.buttons) return;
+    if (e.clientY <= 3) document.body.classList.add("bar-shown");
+    else if (e.clientY > 70 && !e.target.closest?.("#topbar")) document.body.classList.remove("bar-shown");
+  });
+}
+
+// the horizontal scroll bar stays away until it is of use: while the paper is moved sideways, and while the pointer
+// is at the bottom edge (see .hbar in style.css)
+function setupSideBar() {
+  const root = $("#reader");
+  let near = false, timer = 0, x = 0, zoom = 0;
+  const show = (on) => { if (root.classList.contains("hbar") !== on) root.classList.toggle("hbar", on); };
+  const hideSoon = () => { clearTimeout(timer); timer = setTimeout(() => { if (!near) show(false); }, 900); };
+  root.addEventListener("scroll", () => {
+    const moved = Math.abs(root.scrollLeft - x) > 1 && zoom === READER.zoom;      // zooming moves it too: no bar for that
+    x = root.scrollLeft;
+    zoom = READER.zoom;
+    if (moved) { show(true); hideSoon(); }
+  }, { passive: true });
+  root.addEventListener("mousemove", (e) => {
+    const was = near;
+    near = !e.buttons && root.getBoundingClientRect().bottom - e.clientY < 22 && !e.target.closest(".r-note, #cite-pop");
+    if (near) show(true); else if (was) hideSoon();
+  });
+  root.addEventListener("mouseleave", () => { if (near) { near = false; hideSoon(); } });
+}
+
 function setupReader() {
+  setupFullscreen();
+  setupSideBar();
   const root = $("#reader");
   root.addEventListener("mousemove", (e) => {
+    citeHover(e);
+    if (e.target.closest("#cite-pop")) { hover(null); return; }      // its number stays highlighted
     const el = e.target.closest("[data-i], .r-box");
     readerHighlight(!el ? null : el.dataset.i != null ? "i" + el.dataset.i : "b" + el.dataset.b);
     hover(e);   // tooltip for cards, as on the map
   });
-  root.addEventListener("mouseleave", () => { readerHighlight(null); hover(null); });
+  root.addEventListener("mouseleave", () => { readerHighlight(null); hover(null); citeHover(null); });
+  root.addEventListener("scroll", () => {
+    if (CITE.mark || CITE.showT) hideCite();
+    clearTimeout(sharpenTimer);
+    sharpenTimer = setTimeout(sharpenPages, 120);         // pages that came near, at the size of the zoom
+  }, { passive: true });
   // pan: Ctrl + drag (or the middle button); a plain drag selects text on the pages
   let pan = null, panned = false;
   root.addEventListener("pointerdown", (e) => {
@@ -1305,7 +1525,7 @@ function setupReader() {
   addEventListener("keydown", (e) => {
     if (e.altKey && e.key === "ArrowLeft" && readerOn() && READER.back?.length) {
       e.preventDefault();
-      root.scrollTo({ top: READER.back.pop(), behavior: "smooth" });
+      root.scrollTo({ ...READER.back.pop(), behavior: "smooth" });
     }
   });
   // grab cursor while Ctrl is held
@@ -1327,7 +1547,13 @@ function setupReader() {
     if (e.key === "+" || e.key === "=") { e.preventDefault(); readerZoomAt(1.25); }
     else if (e.key === "-" || e.key === "_") { e.preventDefault(); readerZoomAt(0.8); }
     else if (e.key === "0") { e.preventDefault(); readerZoomTo(1); }
+    else if (/^[1-4]$/.test(e.key) && !e.altKey && !LIB.page && !e.target.isContentEditable && !e.target.matches("select")) { e.preventDefault(); setPagesPerRow(+e.key); }
   });
+  $("#pages-ui").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]");
+    if (b) setPagesPerRow(+b.dataset.v);
+  });
+  showPagesPerRow();
 
   // notes: a selection opens a draft note; clicking anywhere but on a note drops empty ones
   document.addEventListener("pointerdown", (e) => {
@@ -1349,10 +1575,21 @@ function setupReader() {
     if (ta) { ta.focus(); e.stopImmediatePropagation(); }
   }, true);
   // hovering a note or its highlighted text: highlight both, with the line and the dashed lead
-  let noteHot = null;
+  let noteHot = null, noteT = 0;
+  const heatNote = (id) => {
+    clearTimeout(noteT);
+    noteT = 0;
+    if (id === noteHot) return;
+    noteHot = id;
+    root.querySelectorAll(".r-note-mark.hot, .r-note-link.hot, .r-note-lead.hot, .r-note.hot").forEach((m) => m.classList.remove("hot"));
+    if (id != null) root.querySelectorAll(`[data-n="${id}"]`).forEach((m) => m.classList.add("hot"));
+  };
+  // with pages side by side this also opens and closes the note: it stays long enough to move the pointer onto it
+  const coolNote = () => { if (noteHot != null && !noteT) noteT = setTimeout(() => heatNote(null), 250); };
   root.addEventListener("mousemove", (e) => {
+    if (sideBySide() && e.buttons) return;             // selecting text: no notes in the way
     let id = e.target.closest(".r-note")?.dataset.n ?? null;
-    if (id == null && READER.showNotes && !e.target.closest(".r-card, .r-box, .r-mark")) {
+    if (id == null && READER.showNotes && !e.target.closest(".r-card, .r-box, .r-mark, #cite-pop")) {
       // the highlights let the pointer through (for selecting), so test their boxes; the smallest one wins
       // (a line with a note inside a box with a note)
       let least = Infinity;
@@ -1361,15 +1598,9 @@ function setupReader() {
         if (size < least && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { id = m.dataset.n; least = size; }
       }
     }
-    if (id === noteHot) return;
-    noteHot = id;
-    root.querySelectorAll(".r-note-mark.hot, .r-note-link.hot, .r-note-lead.hot, .r-note.hot").forEach((m) => m.classList.remove("hot"));
-    if (id != null) root.querySelectorAll(`[data-n="${id}"]`).forEach((m) => m.classList.add("hot"));
+    if (id == null && sideBySide()) coolNote(); else heatNote(id);
   });
-  root.addEventListener("mouseleave", () => {
-    noteHot = null;
-    root.querySelectorAll(".r-note-mark.hot, .r-note-link.hot, .r-note-lead.hot, .r-note.hot").forEach((m) => m.classList.remove("hot"));
-  });
+  root.addEventListener("mouseleave", () => heatNote(null));
   setupNotesPage();
   setupBoxNotes();
   setupNotePalette();
@@ -1386,10 +1617,10 @@ function setupReader() {
       if (link.dataset.p != null) { e.preventDefault(); jumpTo(+link.dataset.p, +link.dataset.y); }
       return;
     }
-    if (String(window.getSelection() || "").trim() && !e.target.closest(".r-card, .r-mark")) return;   // end of a text selection
-    const el = e.target.closest(".r-card, .r-mark");
-    if (el) openPanel(+el.dataset.ref);            // preview; "Read this paper" there opens it
-    else if (!e.target.closest(".r-box")) closePanel();
+    if (String(window.getSelection() || "").trim() && !e.target.closest(".r-card, .r-mark, .cite-card")) return;   // end of a text selection
+    const el = e.target.closest(".r-card, .r-mark, .cite-card");
+    if (el) { openPanel(+el.dataset.ref); hideCite(); }            // preview; "Read this paper" there opens it
+    else if (!e.target.closest(".r-box, #cite-pop")) closePanel();
   });
   let t = null;
   addEventListener("resize", () => { clearTimeout(t); t = setTimeout(buildReader, 150); });

@@ -126,13 +126,16 @@ function applyLibView() {
 
 // ---------------------------------------------------------------------------- pages
 // show a page (called for the address: use goPage to go somewhere)
-function showPage(name) {           // "library", "notes", "ideas", "settings", "nopdf" or null (back to the paper / start)
+function showPage(name) {           // "start", "library", "notes", "ideas", "settings", "nopdf" or null (back to the paper; none open: start)
+  if (!name && !state.paper && !state.jobId) name = "start";
   if (LIB.page === "ideas" && name !== "ideas") ideaSave();      // (what was written in an idea, saved now)
   LIB.page = name;
   document.body.classList.toggle("page-open", !!name);
   document.body.classList.toggle("page-library", name === "library");
-  if (name) { $("#empty").hidden = true; $("#empty").classList.remove("overlay"); }
-  else if (!state.paper && !state.jobId) $("#empty").hidden = false;
+  $("#empty").hidden = true;
+  $("#empty").classList.remove("overlay");
+  $("#start-page").hidden = name !== "start";
+  $("#btn-start").classList.toggle("on", name === "start");
   $("#library-page").hidden = name !== "library";
   $("#settings-page").hidden = name !== "settings";
   $("#allnotes-page").hidden = name !== "notes";
@@ -149,6 +152,7 @@ function showPage(name) {           // "library", "notes", "ideas", "settings", 
   $("#btn-to-paper").title = title ? `Back to “${title}” (Esc)` : "Back to the paper (Esc)";
   $("#tooltip").hidden = true;
   if (name || LIB.previewKey) closePanel();     // a library paper's preview doesn't follow to the paper
+  if (name === "start") { startError(""); renderStart(); }
   if (name === "library") renderLibrary();
   if (name === "settings") renderSettings();
   if (name === "notes") renderAllNotes();

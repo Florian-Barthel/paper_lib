@@ -9,6 +9,8 @@
 </head>
 <body>
   <header id="topbar">
+    <button id="btn-start" class="btn icon" title="Start: the papers you visited last" aria-label="Start">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 11.2 12 4l8 7.2V20h-5.4v-5.4H9.4V20H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
     <button id="btn-library" class="btn nav" title="All your saved papers">
       <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 4h3v16H4zM9 4h3v16H9zM14.2 4.6l2.9-.8 4.2 15.5-2.9.8z" fill="currentColor"/></svg>
       <span>Library</span></button>
@@ -59,7 +61,7 @@
         <span>Box note</span></button>
       <button id="btn-general" class="btn" title="Notes on the paper as a whole: a list of bullet points per note">Paper notes<span class="gn-count"></span></button>
       <button id="btn-cited-by" class="btn" title="Which papers cite this paper: those in your library, and all citing papers (Semantic Scholar)">Cited by</button>
-      <label class="check reader-only" title="Show the cards of cited papers in the margins"><input type="checkbox" id="opt-cards" checked> Cards</label>
+      <label class="check reader-only" title="Show the cards of cited papers in the margins. Off: a card shows below a citation when you hover it"><input type="checkbox" id="opt-cards" checked> Cards</label>
       <label class="check reader-only" title="Show your notes in the margins (select text to add one)"><input type="checkbox" id="opt-notes" checked> Notes</label>
     </div>
     <div id="global-actions">
@@ -71,6 +73,7 @@
 
   <main id="reader" hidden>
     <div id="reader-doc"></div>
+    <div id="cite-pop" hidden></div>
   </main>
   <main id="notes-page" hidden>
     <div class="np-head">
@@ -89,6 +92,28 @@
     <div class="lib-wrap">
       <div id="lib-body"></div>
       <input type="file" id="lib-supp-file" accept="application/pdf,.pdf" hidden>
+    </div>
+  </main>
+  <main id="start-page" class="page" hidden>
+    <div class="start-wrap">
+      <div class="start-go">
+        <button data-go="library">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M4 4h3v16H4zM9 4h3v16H9zM14.2 4.6l2.9-.8 4.2 15.5-2.9.8z" fill="currentColor"/></svg>
+          <b>Library</b><small>All your papers</small></button>
+        <button data-go="notes">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M5 3.8h14v11.4l-5 5H5z M14 20v-5h5 M8.5 8.5h7 M8.5 12h4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+          <b>Notes</b><small>Your notes on all papers</small></button>
+        <button data-go="ideas">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M9 18h6 M10 21h4 M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+          <b>Ideas</b><small>Notes of your own</small></button>
+      </div>
+      <div id="start-error" class="error" hidden></div>
+      <div class="start-head">
+        <h2>Last visited</h2>
+        <button id="start-clear" class="linkbtn" title="Empty this list" hidden>Clear</button>
+        <button id="start-add" class="btn" title="Add a PDF, an arXiv ID or a link to the library (or drop a PDF anywhere)">Add paper</button>
+      </div>
+      <div id="start-list"></div>
     </div>
   </main>
   <main id="allnotes-page" class="page" hidden>
@@ -231,9 +256,9 @@
     </div>
   </main>
 
-  <section id="empty">
+  <section id="empty" hidden>
     <div class="drop-card">
-      <button id="btn-close-start" class="drop-close" title="Back to the map (Esc)" aria-label="Close" hidden>×</button>
+      <button id="btn-close-start" class="drop-close" title="Close (Esc)" aria-label="Close" hidden>×</button>
       <svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true">
         <path d="M12 4h17l11 11v27a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="2.5"/>
         <path d="M29 4v11h11" fill="none" stroke="currentColor" stroke-width="2.5"/>
@@ -258,9 +283,17 @@
 
   <div id="toast" hidden></div>
   <div id="zoom-ui" hidden>
+    <div id="pages-ui" role="group" aria-label="Pages next to each other">
+      <button data-v="1" title="One page at a time, with the cited papers and notes in the margins (1)" aria-label="1 page"><svg viewBox="0 0 9 14" width="9" height="14" aria-hidden="true"><path d="M1.5 2h6v10h-6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
+      <button data-v="2" title="2 pages next to each other; hover a citation or a highlighted text to see its card or note (2)" aria-label="2 pages"><svg viewBox="0 0 17 14" width="17" height="14" aria-hidden="true"><path d="M1.5 2h6v10h-6z M9.5 2h6v10h-6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
+      <button data-v="3" title="3 pages next to each other; hover a citation or a highlighted text to see its card or note (3)" aria-label="3 pages"><svg viewBox="0 0 25 14" width="25" height="14" aria-hidden="true"><path d="M1.5 2h6v10h-6z M9.5 2h6v10h-6z M17.5 2h6v10h-6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
+      <button data-v="4" title="4 pages next to each other; hover a citation or a highlighted text to see its card or note (4)" aria-label="4 pages"><svg viewBox="0 0 33 14" width="33" height="14" aria-hidden="true"><path d="M1.5 2h6v10h-6z M9.5 2h6v10h-6z M17.5 2h6v10h-6z M25.5 2h6v10h-6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
+    </div>
     <button id="zoom-out" title="Zoom out">−</button>
     <span id="zoom-level">100%</span>
     <button id="zoom-in" title="Zoom in">+</button>
+    <button id="btn-fullscreen" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen: only the paper; the top bar comes when you move to the top edge (F)">
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path class="fs-in" d="M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path class="fs-out" d="M9 4v5H4 M20 9h-5V4 M15 20v-5h5 M4 15h5v5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
 
   <aside id="panel" aria-hidden="true">
@@ -296,6 +329,7 @@
   <script src="/static/lab.js"></script>
   <script src="/static/lab-explore.js"></script>
   <script src="/static/lab-overview.js"></script>
+  <script src="/static/start.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

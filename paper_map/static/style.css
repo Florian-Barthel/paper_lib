@@ -128,6 +128,9 @@ button, input { font: inherit; color: inherit; }
 #zoom-ui[hidden] { display: none; }
 #zoom-ui button { border: 0; background: none; width: 32px; height: 30px; font-size: 17px; cursor: pointer; }
 #zoom-ui button:hover { background: var(--bg); }
+#pages-ui { display: flex; border-right: 1px solid var(--line); }
+#pages-ui button { width: auto; min-width: 30px; padding: 0 7px; display: flex; align-items: center; justify-content: center; color: var(--ink-3); }
+#pages-ui button.on { background: var(--accent-soft); color: var(--accent); }
 #zoom-level { font-size: 12px; width: 46px; text-align: center; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------------ side panel */
@@ -292,9 +295,21 @@ body.reading .check.reader-only { display: flex; }
 /* a note being written sits below its text, over the page: no line to the margin */
 .r-note.inline { z-index: 7; box-shadow: 0 2px 6px rgba(20, 30, 50, .18), 0 10px 28px rgba(20, 30, 50, .18); }
 .r-note-link.inline, .r-note-lead.inline { display: none; }
+/* pages side by side: no margins, so a note shows below its text while that is hovered or the note is written */
+#reader-doc.multi .r-note:not(.writing):not(.hot):not(:focus-within) { visibility: hidden; pointer-events: none; }
+#reader-doc.multi .r-note { transition: none; }
+#reader-doc.multi .r-note.hot { z-index: 8; }
+body.reading.side-by-side .check:has(#opt-cards) { display: none; }
 #reader-doc.no-anim .r-note, #reader-doc.no-anim .r-note-link { transition: none; }
 #reader { position: fixed; inset: 56px 0 0 0; overflow-y: scroll; overflow-x: auto; scrollbar-gutter: stable; background: #e9ebef; }
 #reader[hidden] { display: none; }
+/* its scroll bars: the horizontal one takes no room until it is shown (.hbar, see setupSideBar) */
+#reader::-webkit-scrollbar { width: 14px; height: 0; }
+#reader.hbar::-webkit-scrollbar { height: 14px; }
+#reader::-webkit-scrollbar-track, #reader::-webkit-scrollbar-corner { background: transparent; }
+#reader::-webkit-scrollbar-thumb { background: #a9b0bd; background-clip: padding-box; border: 3px solid transparent; border-radius: 8px; min-height: 44px; min-width: 44px; }
+#reader::-webkit-scrollbar-thumb:hover { background-color: #848d9d; }
+#reader::-webkit-scrollbar-thumb:active { background-color: #6b7484; }
 #reader-doc { position: relative; margin: 0 auto; }   /* centred when zoomed out */
 #reader-doc { user-select: none; -webkit-user-select: none; }
 #reader.can-pan, #reader.can-pan * { cursor: grab !important; }
@@ -352,12 +367,41 @@ body.reading #zoom-level { cursor: pointer; }
 .r-box.hot { border-color: #f59f00; background: rgba(255, 212, 59, .12); }
 .r-card.hot { border-color: #f59f00; box-shadow: 0 0 0 3px rgba(255, 212, 59, .5), var(--shadow-hi); }
 
+/* the cited paper below its number, while that is hovered */
+#cite-pop { position: fixed; z-index: 9; user-select: none; -webkit-user-select: none; }
+#cite-pop[hidden] { display: none; }
+#cite-pop.several { display: flex; flex-wrap: wrap; gap: 8px; width: max-content; max-width: min(660px, 92vw); max-height: 60vh; overflow-y: auto; padding: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 6px rgba(20, 30, 50, .18), 0 10px 28px rgba(20, 30, 50, .22); }
+.card.cite-card { position: relative; width: 300px; height: auto; border-color: var(--line); box-shadow: 0 2px 6px rgba(20, 30, 50, .18), 0 10px 28px rgba(20, 30, 50, .22); }
+.card.cite-card:hover { transform: none; }
+.cite-card .thumb { height: 140px; }
+.cite-card .meta { padding: 8px 10px 9px; }
+.cite-card .title { font-size: 13px; height: auto; -webkit-line-clamp: 3; }
+.cite-card .cite-authors { margin-top: 3px; font-size: 11.5px; line-height: 1.35; color: var(--ink-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cite-card .sub { margin-top: 5px; }
+.cite-card .venue { max-width: 160px; }
+#cite-pop.several .cite-card { width: 206px; box-shadow: none; }
+#cite-pop.several .cite-card .thumb { height: 96px; }
+
 #tooltip {
   position: fixed; z-index: 40; max-width: 320px; pointer-events: none; background: #1d2433; color: #fff;
   font-size: 12.5px; line-height: 1.4; padding: 7px 10px; border-radius: 8px; box-shadow: var(--shadow-hi);
 }
 #tooltip[hidden] { display: none; }
 #tooltip .tt-sub { color: #aab3c5; font-size: 11.5px; margin-top: 3px; }
+
+/* ------------------------------------------------------------------ fullscreen: the paper alone */
+#zoom-ui #btn-fullscreen { display: flex; align-items: center; justify-content: center; border-left: 1px solid var(--line); color: var(--ink-2); }
+#zoom-ui #btn-fullscreen.on { background: var(--accent-soft); color: var(--accent); }
+#btn-fullscreen .fs-out, #btn-fullscreen.on .fs-in { display: none; }
+#btn-fullscreen.on .fs-out { display: inline; }
+body.fullscreen.reading:not(.page-open) #reader { top: 0; }
+body.fullscreen.reading:not(.page-open) #panel { top: 0; }
+body.fullscreen.reading:not(.page-open) :is(#note-palette, #general-panel) { top: 12px; }
+/* the top bar waits above the edge, and comes over the paper while the pointer is up there */
+body.fullscreen.reading:not(.page-open) #topbar { z-index: 31; transform: translateY(-100%); visibility: hidden; transition: transform .18s ease, visibility 0s .18s; }
+body.fullscreen.reading.bar-shown:not(.page-open) #topbar,
+body.fullscreen.reading:not(.page-open) #topbar:focus-within { transform: none; visibility: visible; box-shadow: 0 4px 18px rgba(20, 30, 50, .16); transition: transform .18s ease; }
 
 /* ------------------------------------------------------------------ narrow windows */
 #paper-info { min-width: 120px; }
@@ -423,6 +467,9 @@ body.reading #zoom-level { cursor: pointer; }
   font-size: 12px; color: var(--ink-2); cursor: pointer; text-align: left;
 }
 .npal-add:hover { border-color: #b8bec8; color: var(--ink); }
+/* pages side by side reach under the palette: only its dots, until the pointer is on it */
+body.side-by-side #note-palette:not(:hover):not(:focus-within) { width: auto; min-width: 0; }
+body.side-by-side #note-palette:not(:hover):not(:focus-within) :is(.npal-head, .npal-add, .npal-del, input) { display: none; }
 
 /* ------------------------------------------------------------------ review */
 #review-page { position: fixed; inset: 56px 0 0 0; overflow-y: auto; background: #f6f7f9; }
@@ -508,6 +555,42 @@ body.page-open #note-palette, body.page-open #zoom-ui { display: none !important
 .linkbtn { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; font: inherit; }
 .linkbtn:hover { text-decoration: underline; }
 code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; background: #eceef2; padding: 1px 5px; border-radius: 4px; }
+
+/* ---- the start page */
+#btn-start.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+#btn-start { flex-shrink: 0; }
+.start-wrap { max-width: 820px; margin: 0 auto; padding: 44px 24px 60px; }
+.start-go { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.start-go button {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 26px 12px 22px; cursor: pointer;
+  background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); transition: border-color .12s, box-shadow .12s;
+}
+.start-go button:hover { border-color: var(--accent); box-shadow: var(--shadow-hi); }
+.start-go svg { color: var(--accent); margin-bottom: 6px; }
+.start-go b { font-size: 17px; }
+.start-go small { font-size: 12.5px; color: var(--ink-3); }
+.start-head { display: flex; align-items: center; gap: 12px; margin: 38px 0 10px; }
+.start-head h2 { margin: 0; font-size: 17px; }
+#start-clear { font-size: 12.5px; }
+#start-add { margin-left: auto; }
+#start-list { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.start-row { display: flex; align-items: center; gap: 14px; padding: 9px 10px 9px 14px; cursor: pointer; }
+.start-row + .start-row { border-top: 1px solid var(--line); }
+.start-row:hover, .start-row:focus-visible { background: #f6f7f9; }
+.start-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.start-thumb { width: 76px; height: 46px; flex: none; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+.start-thumb.none { background: #f3f4f6; }
+.start-text { flex: 1; min-width: 0; }
+.start-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.start-sub { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 12.5px; color: var(--ink-3); min-width: 0; }
+.start-sub > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.start-sub > .venue { flex: none; max-width: 120px; }
+.start-when { flex: none; font-size: 12.5px; color: var(--ink-3); }
+.start-del { flex: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--ink-3); font-size: 17px; line-height: 1; cursor: pointer; opacity: 0; }
+.start-row:hover .start-del, .start-row:focus-within .start-del { opacity: 1; }
+.start-del:hover { background: var(--line); color: var(--ink); }
+.start-more { display: block; margin: 10px auto; }
+.start-none { margin: 0; padding: 26px; text-align: center; color: var(--ink-3); font-size: 13.5px; }
 
 .lib-wrap { max-width: 980px; margin: 0 auto; padding: 20px 24px 80px; }
 #lib-count { color: var(--ink-3); font-size: 13px; }
@@ -1326,6 +1409,13 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
   body.reading:not(.page-open) #viewmode button { width: 56px; }
   body.reading:not(.page-open) #btn-reading span { display: none; }   /* the bookmark alone (its tooltip says what it does) */
   body.reading:not(.page-open) #paper-info { min-width: 60px; overflow: hidden; }
+}
+@media (max-width: 1000px) {
+  body.reading:not(.page-open) #topbar { padding: 0 8px; }
+  body.reading:not(.page-open) #controls { flex-shrink: 1; }                 /* (it scrolls sideways then, and the gear stays) */
+  body.reading:not(.page-open) #topbar .btn.nav { padding: 6px 9px; }
+  body.reading:not(.page-open) #topbar .btn.nav span { display: none; }      /* Library, Notes, Ideas: their icons */
+  body.reading:not(.page-open) #btn-library, body.reading:not(.page-open) #btn-allnotes { margin-right: 0; }
 }
 
 /* ------------------------------------------------------------------ Appearance (the Map's look) */
