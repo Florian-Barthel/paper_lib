@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
-from . import __version__, abstracts, history, ideas, library, papermeta, resolver, venues
+from . import __version__, abstracts, history, ideas, library, links, papermeta, resolver, venues
 from .pdfparse import parse_pdf
 from .html_teaser import teaser_from_html
 from .teaser import extract_teaser, teaser_from_box
@@ -112,6 +112,7 @@ class Job:
         self.cited_in: str | None = None       # ... and the title of the paper citing it
         self.known: dict | None = None         # ... and its venue, year and authors as looked up there
         self.cites: str | None = None          # for a paper opened from "Cited by": the title of the paper it cites
+        self.links: list[dict] | None = None   # the web links in it (found when asked for)
         self.authors: list[str] | None = None  # the paper's own authors (found when asked for)
 
     def _page(self, n: int):
@@ -1318,6 +1319,31 @@ def get_library_card(key: str):
 @app.get("/api/library/{key}/details")
 def get_library_details(key: str):
     return library.details(_lib_key(key))
+
+
+@app.get("/api/library/{key}/links")
+def get_library_links(key: str):
+    """The web links in a saved paper, its own project page and code first (links.py)."""
+    try:
+        return {"links": library.links(_lib_key(key))}
+    except HTTPException:
+        raise
+    except Exception:
+        traceback.print_exc()
+        return {"links": [], "failed": True}
+
+
+@app.get("/api/jobs/{job_id}/links")
+def get_job_links(job_id: str):
+    """The same for the open paper."""
+    job = _job(job_id)
+    if job.links is None and job.pdf:
+        try:
+            job.links = library.links(job.key, job.pdf) if library.has(job.key) else links.find(job.pdf)
+        except Exception:
+            traceback.print_exc()
+            return {"links": [], "failed": True}
+    return {"links": job.links or []}
 
 
 # ---- the papers visited last (the start page), kept in the library folder (history.py)

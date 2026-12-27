@@ -176,6 +176,10 @@ function paintGeneralCount(n) {
 function showGeneralPanel() {
   $("#general-panel").hidden = !(GENERAL.open && state.paper);
   $("#btn-general").classList.toggle("on", GENERAL.open);
+  if (!$("#general-panel").hidden && GENERAL.linksJob !== state.jobId) {
+    GENERAL.linksJob = state.jobId;
+    mountPaperLinks($("#general-links"), `/api/jobs/${state.jobId}/links`, ({ p, y }) => { if (!readerOn()) setMode("reader"); jumpTo(p, y); });
+  }
   if (!$("#general-panel").hidden) { GENERAL.editor?.fit(); if (GENERAL.focusNext) GENERAL.editor?.focus(); }
   GENERAL.focusNext = false;
 }

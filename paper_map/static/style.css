@@ -930,6 +930,26 @@ body.page-open #general-panel { display: none; }
 .gn-del:hover { background: rgba(0, 0, 0, .06); color: #c92a2a; }
 #panel .gn { margin-bottom: 6px; }
 
+/* ------------------------------------------------------------------ the web links in a paper (paperlinks.js) */
+.pl-list { list-style: none; margin: 0 0 4px; padding: 0; }
+.pl-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 12.5px; min-width: 0; }
+.pl-row a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); text-decoration: none; }
+.pl-own a { color: var(--accent); font-weight: 600; }
+.pl-row a:hover { text-decoration: underline; }
+.pl-kind { flex: none; min-width: 44px; text-align: center; font-size: 10.5px; font-weight: 700; line-height: 17px; padding: 0 7px; border-radius: 5px; background: #eef0f4; color: #5b6475; }
+.pl-own .pl-kind { min-width: 84px; }
+.pl-own .pl-project { background: var(--accent); color: #fff; }
+.pl-own .pl-code { background: #1f2937; color: #fff; }
+.pl-own .pl-demo, .pl-own .pl-data { background: #fff3d6; color: #8a5a00; }
+.pl-own .pl-video { background: #ffe3e3; color: #b02a2a; }
+.pl-page { flex: none; border: 0; background: none; padding: 0 2px; font: inherit; font-size: 11px; color: var(--ink-3); }
+button.pl-page { cursor: pointer; }
+button.pl-page:hover { color: var(--accent); text-decoration: underline; }
+.pl-sub { font-size: 11.5px; color: var(--ink-3); margin: 6px 0 2px; }
+.pl-all { font-size: 12px; margin-top: 2px; }
+#general-links { border-top: 1px solid var(--line); margin-top: 10px; }
+#general-links .p-h { margin-top: 12px; }
+
 /* authors in common with the open paper: highlighted name, and a small badge on the card */
 .same-author-name { background: #e5dbff; color: #5f3dc4; border-radius: 3px; padding: 0 3px; font-weight: 600; }
 .same-author {

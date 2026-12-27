@@ -453,10 +453,43 @@ def _save_info(key: str, d: dict) -> None:
     _invalidate_index()
 
 
+def _add_info(key: str, **fields) -> dict:
+    """Keep something read from the PDF in its paper.json (if the folder can be written)."""
+    with _lock:
+        i = info(key)
+        i.update(fields)
+        if i.get("added") or i.get("pdf"):
+            try:
+                _save_info(key, i)
+            except OSError:
+                pass
+        return i
+
+
+def links(key: str, data: bytes | None = None) -> list[dict]:
+    """The web links in a saved paper (links.py), read from its PDF once and then kept in paper.json."""
+    from . import links as finder
+    had = info(key).get("links") or {}
+    if had.get("v") == finder.LINKS_V:
+        return had.get("items") or []
+    data = data or pdf(key)
+    if not data:
+        return []
+    items = finder.find(data)
+    _add_info(key, links={"v": finder.LINKS_V, "items": items})
+    return items
+
+
+def _no_abstract_yet(i: dict) -> bool:
+    """Whether a paper's abstract is still to be read: never tried, or not found by an earlier version."""
+    from . import abstracts
+    return "abstract" not in i or (not i["abstract"] and i.get("abstract_v") != abstracts.PDF_V)
+
+
 def details(key: str) -> dict:
     """For the library's preview: the paper's abstract (read from its PDF once, then kept in paper.json)."""
     i = info(key)
-    if "abstract" not in i:
+    if _no_abstract_yet(i):
         from . import abstracts
         data = pdf(key)
         text = None
@@ -465,12 +498,7 @@ def details(key: str) -> dict:
         except Exception:
             text = None
         if data:                       # also when none was found, so the PDF isn't read again each time
-            i = info(key)
-            i["abstract"] = text
-            try:
-                _save_info(key, i)
-            except OSError:
-                pass
+            i = _add_info(key, abstract=text, abstract_v=abstracts.PDF_V)
     return {"abstract": i.get("abstract"), "arxiv": i.get("arxiv"), "venue_full": i.get("venue_full"),
             "source": i.get("source")}
 
@@ -515,7 +543,7 @@ def search(q: str) -> dict:
     for d, i in zip(dirs, infos):
         if not i or not i.get("pdf") or not (r / i["pdf"]).exists():
             continue
-        if "abstract" not in i:
+        if _no_abstract_yet(i):
             todo.append(d.name)
         head = _fold(" ".join([str(i.get("title") or ""), " ".join(i.get("authors") or []), str(i.get("venue") or ""),
                                str(i.get("year") or ""), str(i.get("file") or "")]))

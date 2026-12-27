@@ -580,6 +580,7 @@ async function previewLibraryPaper(key) {
     <div class="p-links"><button class="p-read" id="lib-attach" title="Choose this paper's PDF">Add PDF…</button><button class="p-reading" id="lib-find" title="Look for a PDF online again (arXiv, Semantic Scholar, …)">Look online</button><button class="p-reading" id="lib-preview-reading"></button></div>
     <div class="p-links">${nopdfLinks(p)}</div>`
     : `<div class="p-links"><button class="p-read" id="lib-open" title="Open this paper in the reader (or double-click the paper)">Open paper</button><button class="p-reading" id="lib-preview-reading"></button><span id="lib-links"></span></div>`}
+    ${p.nopdf ? "" : `<div id="lib-paper-links"></div>`}
     <div class="p-h">In your library</div>
     <div class="p-folder-row"><span class="p-note">Folder</span>${folderPicker(LIB.data.folders.map((f) => f.id), known)}</div>
     ${p.stack && stackKeys(p.stack, p.folder).length > 1 ? `<div class="p-note p-in-stack">${STACK_SVG} In the stack “${esc(stackName(p.stack, stackKeys(p.stack, p.folder).map((k) => LIB.data.papers.find((x) => x.key === k)).sort(libByDate)))}” · <a href="#" id="lib-show-stack">Show the stack</a></div>` : ""}
@@ -593,6 +594,7 @@ async function previewLibraryPaper(key) {
     <div class="p-h">Notes on this paper</div>
     <div id="lib-general"></div>
     <div id="lib-cited-by"></div>`;
+  mountPaperLinks($("#lib-paper-links"), `/api/library/${encodeURIComponent(key)}/links`);
   mountGeneralNotes($("#lib-general"), { url: async () => `/api/library/${key}/general` }, (n) => { p.general = n; });
   mountCitedBy($("#lib-cited-by"), { base: `/api/library/${encodeURIComponent(key)}`, from: "library", title: p.title });
   bindFolderPicker($("#panel-body .p-folder"), key, (path, to) => {

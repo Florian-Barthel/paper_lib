@@ -81,6 +81,120 @@ def _math_text(mathml: str) -> str:
     return alt.group(1) if alt else ""
 
 
+PDF_V = 2             # raise it when more abstracts are found in PDFs: papers without one are read again
+
+_INTRO = re.compile(r"\s*(?:(?:1|I)\s*[.|:]?\s*\|?\s*)?I\s?(?:NTRODUCTION|ntroduction)\b(?!\s+of\b).{0,40}$")
+_AFTER = re.compile(r"\s*(?:Key\s?words|KEYWORDS|Index Terms|CCS Concepts|CCS CONCEPTS|Contents\s*$|Additional Key Words)\b", re.I)
+_HEAD = re.compile(r"[\s–—-]*A\s?B\s?S\s?T\s?R\s?A\s?C\s?T\b\.?\s*[:.—–-]*\s*", re.I)
+# paragraphs of a first page that are not the abstract
+_NOT_ABSTRACT = re.compile(r"\s*(?:Fig(?:ure|\.)|Table|Permission|Authors?[’']|©|Copyright|This work (?:is|was) (?:licensed|supported|done)|Publication rights|"
+                           r"ACM Reference|HAL is a|[*∗†‡§]|\d{0,2}\s?(?:Equal|Corresponding)|Project (?:lead|page)|(?:Conference|Proceedings|Preprint))", re.I)
+
+
+def _paragraphs(lines: list) -> list[list]:
+    """Lines set alike and close below one another, as one group each (in reading order)."""
+    out: list[list] = []
+    for ln in lines:
+        last = out[-1][-1] if out else None
+        h = max(6, ln.rect.height)
+        gap = ln.rect.y0 - last.rect.y1 if last is not None else 0
+        # (a caption over the whole page, and the column below it)
+        narrower = last is not None and gap > 0.3 * h and max(x.rect.width for x in out[-1]) > 1.6 * ln.rect.width and ln.rect.width > 150
+        # (a line with bold words or symbols can measure a little smaller than its neighbours)
+        flush = last is not None and abs(last.rect.x0 - ln.rect.x0) < 3 and abs(last.rect.x1 - ln.rect.x1) < 4
+        if last is not None and not narrower and last.page == ln.page and abs(last.size - ln.size) <= (1.6 if flush else 0.4) and -0.6 * h < gap < 0.65 * h \
+                and ln.rect.x0 < last.rect.x1 and ln.rect.x1 > last.rect.x0:
+            out[-1].append(ln)
+        elif last is not None and last.page == ln.page and abs(last.rect.y0 - ln.rect.y0) < 0.4 * h and abs(last.size - ln.size) <= 0.4:
+            out[-1].append(ln)                              # (the same line, in pieces)
+        else:
+            out.append([ln])
+    return out
+
+
+def _is_prose(text: str) -> bool:
+    words = re.findall(r"[^\W\d_]+", text)
+    low = sum(w[0].islower() for w in words)
+    return len(text) >= 250 and low >= 0.62 * max(1, len(words)) and len(re.findall(r"[a-z)\]%][.!?](?:\s+[A-Z]|\s*$)", text)) >= 2
+
+
+def _without_landmarks(lines: list, join) -> str | None:
+    """The abstract of a paper without the heading "Abstract" (ACM, Meta, ...), or without an introduction right
+    after it: the paragraph of prose under the heading, or the largest one before the introduction."""
+    start = next((i for i, ln in enumerate(lines[:90]) if (m := _HEAD.match(ln.text)) and (m.end() >= len(ln.text) or ln.text[m.end()].isupper())
+                  and not re.match(r"\s*abstract\b", ln.text)), None)
+    first = lines[start].text[_HEAD.match(lines[start].text).end():].strip() if start is not None else ""
+    at = start + 1 if start is not None else 0
+    end = next((i for i in range(at + (1 if start is not None else 0), len(lines)) if _INTRO.match(lines[i].text) or _AFTER.match(lines[i].text)
+                and (start is not None or not re.match(r"\s*(?:key|index)", lines[i].text, re.I))), None)
+    groups = _paragraphs(lines[at:end if end is not None else at + 130])
+    good = [(n, g, t) for n, g in enumerate(groups) if (t := join(g).strip()) and _is_prose(t) and not _NOT_ABSTRACT.match(t)]
+    if not good:
+        return None
+    if start is not None:
+        n, g, text = good[0]
+        if n and not first and sum(len(join(x)) for x in groups[:n]) > 600:
+            return None
+    else:
+        n, g, text = max(good, key=lambda x: len(x[2]) * (1.5 if x[1][0].size > 8.4 else 1))
+        if end is None and g[0].page > 0:
+            return None
+        # its beginning: at the foot of the column before
+        for prev in reversed(groups[:n]):
+            t = join(prev).strip()
+            if abs(prev[0].size - g[0].size) > 0.4:
+                continue
+            before = prev[0].page < g[0].page or prev[-1].rect.y1 > g[0].rect.y0      # (not just further up)
+            if len(t) < 60 or t[-1] in ".!?" or _NOT_ABSTRACT.match(t) or not before:
+                break
+            g = [*prev, *g]
+        while len(g) > 3 and re.match(r"(?:[A-Z][A-Z.’'-]+\s+){2}|.*\b(?:University|Institute)\b[^.]*$", g[0].text):
+            g = g[1:]                                       # (the authors, set like the text)
+        text = join(g).strip()
+    size = g[0].size
+    # it goes on: further paragraphs under the heading, or the rest at the top of the next column
+    for nxt in groups[n + 1:]:
+        t = join(nxt).strip()
+        if abs(nxt[0].size - size) > 0.4 or _NOT_ABSTRACT.match(t) or re.match(r"\s*(?:\d|[IVX]+)[.\s|]", t):
+            if text.rstrip()[-1:] in ".!?":
+                break
+            continue
+        more = text.rstrip()[-1:] not in ".!?"
+        if not more and not (start is not None and end is not None and nxt[0].page == g[0].page and _is_prose(t)):
+            break
+        text = join([*g, *nxt])
+        g = [*g, *nxt]
+        if len(text) > _MAX_LEN:
+            break
+    if end is None and len(text) > 2600:                    # (nothing says where it ends)
+        text = re.sub(r"(?s)^(.{400,2000}[.!?])\s.*$", r"\1", text)
+    return clean((first + " " + text).strip())
+
+
+def _of_thesis(pdf: bytes) -> str | None:
+    """A thesis has its abstract on a page of its own, some pages in."""
+    from .pdfparse import _extract_lines, _join
+    doc = pymupdf.open(stream=pdf, filetype="pdf")
+    if len(doc) < 35:
+        return None
+    doc.select(list(range(16)))
+    lines = _extract_lines(doc)
+    for i, ln in enumerate(lines):
+        if not re.fullmatch(r"\s*(?:Abstract|ABSTRACT|Summary)\s*", ln.text):
+            continue
+        body = []
+        for x in lines[i + 1:i + 90]:
+            if x.page > ln.page + 1 or _AFTER.match(x.text) or _INTRO.match(x.text) or (body and x.size > body[0].size + 1.5):
+                break
+            if body and x.page > body[-1].page and body[-1].text.rstrip()[-1:] in ".!?":
+                break
+            body.append(x)
+        text = _join(body).strip() if body else ""
+        if _is_prose(text):
+            return clean(re.sub(r"(?<=[.!?])\s+(?:[ivxl]+|\d+)$", "", text))      # (the page's number)
+    return None
+
+
 def from_pdf(pdf: bytes) -> str | None:
     """The text between the "Abstract" heading and the introduction on the first pages."""
     from .pdfparse import _extract_lines, _join     # same cleanup as the main parser (line numbers, headers)
@@ -91,6 +205,10 @@ def from_pdf(pdf: bytes) -> str | None:
         lines = [ln for ln in _extract_lines(doc) if ln.page < 2]
     except Exception:
         return None
+    return _between(lines, _join) or _of_thesis(pdf) or _without_landmarks(lines, _join)
+
+
+def _between(lines: list, _join) -> str | None:
     start = None
     for i, ln in enumerate(lines):
         m = re.match(r"\s*A\s?(?:BSTRACT|bstract)\b\.?\s*[:.—–-]?\s*", ln.text)

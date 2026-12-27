@@ -129,6 +129,8 @@ shown again), **Collapse all**, **Reading list**, **New folder**,
 **Add paper**. Adding a paper that is in the library already adds nothing: the library says so, opens its
 preview and shows where it is.
 
+- **Links in the paper** (code, project page, demo, datasets, videos; not those of its bibliography) are listed in
+  the side panel of the library and in the reader's **Paper notes** panel, the paper's own first.
 - A click on a paper shows its preview in the side panel, with its folder (change it with the dropdown); double-click
   or **Open paper** opens it.
 - Create a folder with **New folder** (in the list: inside the folder that is open), and a folder inside a folder with the
