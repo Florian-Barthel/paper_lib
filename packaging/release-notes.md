@@ -1,18 +1,21 @@
 A paper reader and library for visual people: every cited work as a card in the margin, notes, and a library in a
 folder of your own.
 
-**New in 0.2.0**
-- Paper Lib now runs as an icon in the menu bar (macOS) or tray (Windows, Ubuntu), and your library opens in your
-  default browser. The icon's menu opens it again or quits. This makes the Map much faster on a Mac. Where the
-  desktop has no tray, it opens in a window of its own as before.
-- Settings such as note colours, the reader's zoom and hidden folders are kept in the app's data folder, so they are
-  the same in every browser.
-- Map: an Appearance panel (card size, spacing, padding, title size, conferences, cards or tiles, teaser shape),
-  cards centred in their folders, and faster moving and resizing of folders. Dropping a paper on another paper moves
-  it into that folder; holding it still there stacks the two.
-- All notes: one block per paper, with its teaser and title.
-- Cited by: shown in the library's side panel, with the full online list on request; citing papers open in the app.
-- On a Mac, shortcuts use ⌘ instead of Ctrl.
+**New in 0.3.0**
+- **Ideas**: a page for notes of your own, written like a Notion page (`#` headings, `-` lists, `[]` to-dos, `>`
+  quotes, code, ⌘Z to undo). Drag your notes in from the side: a box note comes as its image (resize it at its
+  corner; a click opens the paper at the box), a note on text as a quote, a paper as a link. Ideas are Markdown
+  files in the library folder, so they sync with it.
+- **Papers without a PDF**: any cited paper can be saved, even behind a paywall. Settings lists them, and each is
+  read in full once you add its PDF.
+- **Explore** (test view): papers that cite your papers, or that your papers cite, and are not in your library yet,
+  with filters and Add to library.
+- A card at the top right when a paper is added, with its teaser and a button to open it.
+- Reference lists in more styles (Springer, APA, ICML) and arXiv numbers are read correctly, so cited papers get the
+  right titles, teasers and abstracts; the boxes on citations like [2, 25, 26] sit on each number.
+- **All notes** is now **Notes**; Library, Notes and Ideas look the same on every page. Boxes on a figure are no
+  longer filled yellow on hover.
+- Map: cards always fill the width of their folder, and folders are spaced equally in both directions.
 
 | Your system | Download |
 |---|---|
