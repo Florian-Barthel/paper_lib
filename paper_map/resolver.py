@@ -229,6 +229,20 @@ class Cache:
                 c.close()
         return out
 
+    def times(self, keys) -> dict[str, float]:
+        """Which of the keys there are, and when each was kept (without reading what is in them)."""
+        keys = list(dict.fromkeys(keys))
+        out: dict[str, float] = {}
+        with self.lock:
+            c = self._conn()
+            try:
+                for i in range(0, len(keys), 500):
+                    chunk = keys[i:i + 500]
+                    out.update(c.execute(f"SELECT key, ts FROM meta WHERE key IN ({','.join('?' * len(chunk))})", chunk))
+            finally:
+                c.close()
+        return out
+
     def put(self, key: str, data: dict) -> None:
         with self.lock, self._conn() as c:
             c.execute("INSERT OR REPLACE INTO meta VALUES (?,?,?)", (key, json.dumps(data), time.time()))

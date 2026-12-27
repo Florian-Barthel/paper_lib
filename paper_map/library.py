@@ -634,16 +634,14 @@ class _Index:
         self.by_arxiv, self.by_ref, self.by_title, self.words = {}, {}, {}, []
         self.inv: dict[str, list[int]] = {}        # word -> the entries of self.words that have it
         for p in papers:
-            i = info(p["key"])
-            if i.get("arxiv"):
-                self.by_arxiv[_bare(i["arxiv"])] = p["key"]
-            if i.get("ref_key"):
-                self.by_ref[i["ref_key"]] = p["key"]
-            for t in {p["title"], i.get("title")}:
-                nt = resolver.norm_title(t)
-                if nt:
-                    self.by_title[nt] = p["key"]
-                    self.words.append((p["key"], t, _words(t)))
+            if p.get("arxiv"):
+                self.by_arxiv[_bare(p["arxiv"])] = p["key"]
+            if p.get("ref_key"):
+                self.by_ref[p["ref_key"]] = p["key"]
+            nt = resolver.norm_title(p["title"])
+            if nt:
+                self.by_title[nt] = p["key"]
+                self.words.append((p["key"], p["title"], _words(p["title"])))
         for n, (_, _, lw) in enumerate(self.words):
             for w in lw:
                 self.inv.setdefault(w, []).append(n)
@@ -1281,31 +1279,60 @@ def _parallel(fn, items) -> list:
 def _paper_infos(base: Path) -> tuple[list[Path], list[dict | None]]:
     """Each paper folder with its paper.json (None where there is none)."""
     dirs = list(base.iterdir())
-    return dirs, _parallel(lambda d: _read(d / "paper.json", {}) if (d / "paper.json").exists() else None, dirs)
+    return dirs, [s["info"] for s in _parallel(_seen_folder, dirs)]
 
 
-def _entry(r: Path, d: Path, i: dict | None) -> dict | None:
+_seen: dict[Path, dict] = {}
+
+
+def _seen_folder(d: Path) -> dict:
+    """What is in a paper's folder: "info" (its paper.json) and, once asked for, "counts". Kept as long as none of
+    its files changed (name, time, size): reading all of them each time took seconds in a large library."""
+    try:
+        with os.scandir(d) as it:
+            sig = sorted((e.name, e.stat().st_mtime_ns, e.stat().st_size) for e in it)
+    except OSError:                    # (a file, or gone)
+        return {"info": None}
+    s = _seen.get(d)
+    if not s or s["sig"] != sig:
+        i = _read(d / "paper.json", None)
+        s = {"sig": sig, "info": i if i is not None else {} if any(x[0] == "paper.json" for x in sig) else None}
+        if i is not None:              # (unreadable just now, while it is synced: read again next time)
+            _seen[d] = s
+    return s
+
+
+def _counts(d: Path) -> dict:
+    n = [x for x in _read(d / "notes.json", []) if isinstance(x, dict) and (x.get("text") or "").strip()]
+    rv = _read(d / "review.json", {}).get("fields", {})
+    return {"notes": len(n), "general": len(general(d.name)), "review": sum(1 for v in rv.values() if str(v).strip()),
+            "teaser": (d / "teaser.jpg").exists(), "cached": (d / "cache.json").exists()}
+
+
+def _entry(r: Path, d: Path, i: dict | None, seen: dict | None = None) -> dict | None:
     """One paper of the listing, or None when its PDF is not in the library folder."""
     i = i or {}
     rel = i.get("pdf")
     nopdf = bool(i.get("nopdf"))
     if not nopdf and (not rel or not (r / rel).exists()):
         return None
-    n = [x for x in _read(d / "notes.json", []) if isinstance(x, dict) and (x.get("text") or "").strip()]
-    g = general(d.name)
-    rv = _read(d / "review.json", {}).get("fields", {})
+    if seen is None:
+        c = _counts(d)
+    else:
+        c = seen.get("counts") or _counts(d)
+        seen["counts"] = c
     folder = (i.get("folder") or "") if nopdf else rel.rsplit("/", 1)[0] if "/" in rel else ""
     return {
         "key": d.name, "title": i.get("title") or d.name, "file": i.get("file"), "source": i.get("source"),
         "path": None if nopdf else rel, "folder": folder, "nopdf": nopdf, "doi": i.get("doi"), "added": i.get("added"), "opened": i.get("opened"),
         "modified": i.get("modified"), "pages": i.get("pages"),
-        "teaser": (d / "teaser.jpg").exists(), "teaser_own": i.get("teaser_own"), "notes": len(n), "general": len(g),
+        "teaser": c["teaser"], "teaser_own": i.get("teaser_own"), "notes": c["notes"], "general": c["general"],
         "supp": i.get("supp") if i.get("supp_file") and (r / i["supp_file"]).exists() else None,
-        "review": sum(1 for v in rv.values() if str(v).strip()),
+        "review": c["review"],
         "authors": i.get("authors") or [], "venue": i.get("venue"), "year": i.get("year"),
-        "arxiv": i.get("arxiv"), "reading": i.get("reading"),
+        "arxiv": i.get("arxiv"), "ref_key": i.get("ref_key"), "reading": i.get("reading"),
         "meta": i.get("meta_v") == META_V,
-        "cached": (d / "cache.json").exists(),
+        "cached": c["cached"],
         "stack": i.get("stack"),
     }
 
@@ -1318,7 +1345,40 @@ def card(key: str) -> dict | None:
     return _entry(root(), d, info(key))
 
 
+_listing_runs: list[dict] = []        # listings being read right now: {"root", "done" (an event), "papers"}
+_listing_last: dict | None = None     # the last one read
+LISTING_FRESH = 3
+
+
+def _papers_lately() -> list[dict]:
+    """The saved papers, from a listing that is being read or was read just now, or else a new one. (Opening
+    Explore asks for the library, its links and its lists at once: one reading of all the files does for them.)"""
+    here = str(root())
+    last = _listing_last
+    if last and last["root"] == here and time.time() - last["t"] < LISTING_FRESH:
+        return last["papers"]
+    for run in list(_listing_runs):
+        if run["root"] == here and run["done"].wait(30) and run["papers"] is not None:
+            return run["papers"]
+    return listing()["papers"]
+
+
 def listing() -> dict:
+    """The library: its papers (read anew from its folder each time), folders and settings."""
+    global _listing_last
+    run = {"root": str(root()), "t": time.time(), "papers": None, "done": threading.Event()}
+    _listing_runs.append(run)
+    try:
+        res = _listing()
+        run["papers"] = res["papers"]
+        _listing_last = run
+        return res
+    finally:
+        run["done"].set()
+        _listing_runs.remove(run)
+
+
+def _listing() -> dict:
     papers = []
     known: dict[str, dict] = {}            # each paper's paper.json, read once
     r = root()
@@ -1329,7 +1389,7 @@ def listing() -> dict:
             _relocate()
             dirs, infos = _paper_infos(base)
         known = {d.name: i or {} for d, i in zip(dirs, infos)}
-        papers = [p for p in _parallel(lambda a: _entry(r, *a), zip(dirs, infos)) if p]
+        papers = [p for p in _parallel(lambda a: _entry(r, *a, _seen.get(a[0])), zip(dirs, infos)) if p]
     # papers saved before venue and authors were kept (or whose lookup is still running): in the background
     global _filler
     missing = [p["key"] for p in papers if not p["meta"] and not p["nopdf"] and not str(p["title"]).lower().endswith(".pdf")]
@@ -1531,12 +1591,14 @@ def save_cites(key: str, references: list[dict], citations: list[dict]) -> None:
     for r in references:
         refs.append({"key": resolver.ref_key(r), "title": r.get("title") or "", "arxiv": r.get("arxiv"),
                      "n": counts.get(r.get("idx"), 0)})
-    _write(paper_dir(key) / "cites.json", {"v": CITES_V, "refs": refs})
+    d = {"v": CITES_V, "refs": refs}
+    path = paper_dir(key) / "cites.json"
+    if _read(path, None) != d:        # (written each time a paper is opened, all links would count as changed)
+        _write(path, d)
 
 
 _cites_thread: threading.Thread | None = None
-_graph_memo: tuple | None = None      # (signature, time, edges, outside): the links only change with the papers
-GRAPH_TTL = 600                       # or when cited papers get looked up: worked out again after this
+GRAPH_TTL = 600     # the links change with the papers, or when cited papers get looked up: looked at again after this
 
 
 def _index_missing(keys: list[str]) -> None:
@@ -1564,30 +1626,103 @@ def _words(t: str) -> set[str]:
     return {w for w in resolver.norm_title(t).split() if len(w) > 2}
 
 
-def graph() -> dict:
-    """Nodes are the saved papers; an edge joins two of them when one cites the other, weighted by
-    how often (in-text citations, both directions added up)."""
-    global _cites_thread, _graph_memo
-    papers = listing()["papers"]
-    sig = []
-    for p in papers:
+# What the links and Explore's lists were worked out to be is kept (in the local cache folder, so also when the app
+# is closed): the same library gives them at once, and with a new paper only that paper's part is worked out.
+EXPLORE = resolver.CACHE_DIR / "explore"
+EXPLORE_V = 1
+_graph_memo: dict | None = None       # {"root", "sig", "t", "edges", "outside"}
+_match_memo: dict | None = None       # {"root", "papers": {key: [title, arxiv, ref_key]}, "hits": {reference: key or ""}}
+_cites_memo: dict[Path, tuple] = {}   # cites.json -> (its time, what is in it)
+_graph_lock, _work_lock = threading.Lock(), threading.Lock()
+_graph_thread: threading.Thread | None = None
+
+
+def _kept(name: str) -> dict | None:
+    d = _read(EXPLORE / f"{name}.json", None)
+    return d if isinstance(d, dict) and d.get("v") == EXPLORE_V and d.get("root") == str(root()) else None
+
+
+def _keep_result(name: str, d: dict) -> None:
+    try:
+        EXPLORE.mkdir(parents=True, exist_ok=True)
+        _write_bytes(EXPLORE / f"{name}.json", json.dumps({"v": EXPLORE_V, **d}, ensure_ascii=False).encode("utf-8", "replace"))
+    except OSError:
+        pass                          # (it is worked out again then)
+
+
+def _links_sig(papers: list[dict]) -> list:
+    """What the links depend on: the papers and when their reference lists were read."""
+    base = root() / DATA / "papers"
+
+    def one(p: dict) -> list:
         try:
-            m = (paper_dir(p["key"]) / "cites.json").stat().st_mtime_ns
+            m = (base / p["key"] / "cites.json").stat().st_mtime_ns
         except OSError:
             m = None
-        sig.append((p["key"], p["title"], m))
-    sig = tuple(sig)
-    reading = bool(_cites_thread and _cites_thread.is_alive())     # (lists being read: worked out again each minute)
-    if _graph_memo and time.time() - _graph_memo[1] < (GRAPH_TTL if _graph_memo[0] == sig else 60 if reading else -1):
-        return {"papers": papers, "edges": _graph_memo[2], "outside": _graph_memo[3], "pending": 0}
-    index = _Index(papers)
+        return [p["key"], p["title"], p.get("arxiv"), p.get("ref_key"), m]
+    return [one(p) for p in papers]
 
-    cites = {p["key"]: _read(paper_dir(p["key"]) / "cites.json", None) for p in papers}
+
+def _cites_of(sig: list) -> dict[str, dict | None]:
+    """Each paper's reference list (only those that changed are read again)."""
+    base = root() / DATA / "papers"
+
+    def one(e: list) -> dict | None:
+        path = base / e[0] / "cites.json"
+        if e[4] is None:
+            return None
+        had = _cites_memo.get(path)
+        if had and had[0] == e[4]:
+            return had[1]
+        d = _read(path, None)
+        if d is not None:
+            _cites_memo[path] = (e[4], d)
+        return d
+    return dict(zip([e[0] for e in sig], _parallel(one, sig)))
+
+
+def _matches(papers: list[dict], refs: dict[str, tuple]) -> dict[str, str]:
+    """Which saved paper each reference is ("" for none). Known ones are kept; they are only compared with the
+    papers that are new or changed since. refs: reference -> (its key, arXiv ID, titles)."""
+    global _match_memo
+    here = str(root())
+    if not _match_memo or _match_memo["root"] != here:
+        _match_memo = _kept("matches") or {"root": here, "papers": {}, "hits": {}}
+    old, hits = _match_memo["papers"], _match_memo["hits"]
+    now = {p["key"]: [p["title"], p.get("arxiv"), p.get("ref_key")] for p in papers}
+    changed = [p for p in papers if old.get(p["key"]) != now[p["key"]]]
+    gone = {k for k, v in old.items() if now.get(k) != v}
+    anew = len(changed) > len(papers) / 5
+    new = _Index(changed) if changed and not anew else None
+    full = None
+    out = {}
+    for h, (rk, arxiv, titles) in refs.items():
+        m = None if anew else hits.get(h)
+        if m is None or m in gone or (new and new.find(rk, arxiv, titles)):
+            full = full or _Index(papers)
+            m = full.find(rk, arxiv, titles) or ""
+        out[h] = m
+    if full or changed or gone or len(out) != len(hits):
+        _match_memo = {"root": here, "papers": now, "hits": out}
+        _keep_result("matches", _match_memo)
+    return out
+
+
+def _work_out_graph(papers: list[dict], sig: list) -> dict:
+    global _cites_thread
+    cites = _cites_of(sig)
     metas = resolver.CACHE.get_many("meta:" + r["key"] for c in cites.values() if c for r in c.get("refs", []))
-
-    def find(ref: dict) -> str | None:
-        meta = metas.get("meta:" + ref["key"]) or {}
-        return index.find(ref["key"], ref.get("arxiv") or meta.get("arxiv"), (meta.get("title"), ref.get("title")))
+    refs: dict[str, tuple] = {}
+    ids: dict[str, list[str]] = {}                 # paper -> its references, as named in refs
+    for k, c in cites.items():
+        ids[k] = []
+        for ref in (c or {}).get("refs", []):
+            meta = metas.get("meta:" + ref["key"]) or {}
+            what = (ref["key"], ref.get("arxiv") or meta.get("arxiv"), (meta.get("title"), ref.get("title")))
+            h = hashlib.blake2b(repr(what).encode("utf-8", "replace"), digest_size=9).hexdigest()
+            refs[h] = what
+            ids[k].append(h)
+    found = _matches(papers, refs)
 
     edges: dict[tuple[str, str], dict] = {}
     outside: dict[str, dict] = {}          # cited papers that are not saved: by arXiv ID or title
@@ -1598,8 +1733,8 @@ def graph() -> dict:
             missing.append(p["key"])
             continue
         seen = set()
-        for ref in c.get("refs", []):
-            t = find(ref)
+        for ref, h in zip(c.get("refs", []), ids[p["key"]]):
+            t = found[h]
             if not t:
                 meta = metas.get("meta:" + ref["key"]) or {}
                 title = meta.get("title") or ref.get("title")
@@ -1626,11 +1761,47 @@ def graph() -> dict:
     if (missing or stale) and not (_cites_thread and _cites_thread.is_alive()):
         _cites_thread = threading.Thread(target=_index_missing, args=(missing + stale,), daemon=True)
         _cites_thread.start()
-    out = list(edges.values())
-    # all of them, the most cited first (keyed by ref, for their teasers and abstracts)
+    # all of the outside ones, the most cited first (keyed by ref, for their teasers and abstracts)
     top = sorted(outside.values(), key=lambda o: (-len(o["citers"]), o["title"]))
-    _graph_memo = (sig, time.time(), out, top)      # (the signature changes once the missing ones are read)
-    return {"papers": papers, "edges": out, "outside": top, "pending": len(missing)}
+    return {"root": str(root()), "sig": sig, "t": time.time(), "edges": list(edges.values()), "outside": top,
+            "pending": len(missing)}
+
+
+def _refresh_graph(papers: list[dict], sig: list) -> dict:
+    """Work the links out and keep them (the signature changes once missing lists are read)."""
+    global _graph_memo
+    with _work_lock:
+        g = _graph_memo
+        if g and g["root"] == str(root()) and g["sig"] == sig and time.time() - g["t"] < GRAPH_TTL:
+            return g                  # (another request just did)
+        g = _work_out_graph(papers, sig)
+        _graph_memo = g
+        _keep_result("links", g)
+        return g
+
+
+def graph(papers: list[dict] | None = None, current: bool = False) -> dict:
+    """Nodes are the saved papers; an edge joins two of them when one cites the other, weighted by
+    how often (in-text citations, both directions added up). Links kept for this same library are given at once;
+    old ones are worked out again in the background (current: before they are given)."""
+    global _graph_memo, _graph_thread
+    if papers is None:
+        papers = _papers_lately()
+    sig = _links_sig(papers)
+    with _graph_lock:
+        g = _graph_memo if _graph_memo and _graph_memo["root"] == str(root()) else _kept("links")
+        _graph_memo = g or _graph_memo
+        age = time.time() - g["t"] if g else 0
+        reading = bool(_cites_thread and _cites_thread.is_alive())     # (lists being read: worked out again each minute)
+        if g and g["sig"] == sig:
+            if age > GRAPH_TTL and current:
+                g = _refresh_graph(papers, sig)
+            elif age > GRAPH_TTL and not (_graph_thread and _graph_thread.is_alive()):
+                _graph_thread = threading.Thread(target=_refresh_graph, args=(papers, sig), daemon=True)
+                _graph_thread.start()
+        elif not (g and reading and age < 60):
+            g = _refresh_graph(papers, sig)
+    return {"papers": papers, "edges": g["edges"], "outside": g["outside"], "pending": g.get("pending") or 0}
 
 
 def lab() -> dict:
@@ -1651,12 +1822,8 @@ def lab() -> dict:
 # that cite the saved ones (looked up online, Semantic Scholar or OpenAlex, one saved paper at a time; kept for days)
 
 _look = {"thread": None, "done": 0, "todo": 0, "error": None, "stop": False}
-_discover_memo: dict = {}
-
-
-def _identity(p: dict) -> tuple[str | None, str]:
-    i = info(p["key"])
-    return i.get("arxiv"), i.get("title") or p["title"]
+_look_tried: set[str] = set()         # looked up since the app was started (not tried again by itself)
+_LOOK_ON = "explore:look"             # (in the cache) whether papers not known yet are looked up by themselves
 
 
 def _look_up_citing(todo: list[tuple[str, str | None, str]]) -> None:
@@ -1664,6 +1831,7 @@ def _look_up_citing(todo: list[tuple[str, str | None, str]]) -> None:
     for _key, arxiv, title in todo:
         if _look["stop"]:
             break
+        _look_tried.add(_key)
         res = resolver.citing_papers(arxiv, title)
         if res.get("error"):
             _look["error"] = res["error"]
@@ -1677,79 +1845,129 @@ def _look_up_citing(todo: list[tuple[str, str | None, str]]) -> None:
 
 
 def look_up_citing(on: bool) -> None:
-    """Start (or go on with) looking up the saved papers whose citing papers are not known yet; or stop."""
+    """Start (or go on with) looking up the saved papers whose citing papers are not known yet; or stop. Once
+    started, it goes on by itself the next time Explore is open: after a restart, and for papers added since."""
+    resolver.CACHE.put(_LOOK_ON, {"on": on})
     if not on:
         _look["stop"] = True
         return
+    _look_tried.clear()
+    _look_on(listing()["papers"])
+
+
+def _look_on(papers: list[dict]) -> None:
     if _look["thread"] and _look["thread"].is_alive():
         return
-    papers = listing()["papers"]
-    ids = [(p["key"], *_identity(p)) for p in sorted(papers, key=lambda p: -(p.get("added") or 0))]
-    known = resolver.CACHE.get_many(resolver.citing_key(a, t) for _, a, t in ids)
-    todo = [x for x in ids if resolver.citing_key(x[1], x[2]) not in known]
+    ids = [(p["key"], p.get("arxiv"), p["title"]) for p in sorted(papers, key=lambda p: -(p.get("added") or 0))]
+    known = resolver.CACHE.times(resolver.citing_key(a, t) for _, a, t in ids)
+    todo = [x for x in ids if x[0] not in _look_tried and resolver.citing_key(x[1], x[2]) not in known]
     if todo:
         _look["thread"] = threading.Thread(target=_look_up_citing, args=(todo,), daemon=True)
         _look["thread"].start()
 
 
-def discover(limit: int = 1500) -> dict:
-    """The papers around the library that are not in it: "cited" (cited by saved papers) and "citing" (citing
-    them, as far as looked up), each with the saved papers it is linked to ("links"), the most linked first."""
-    papers = listing()["papers"]
-    sig = tuple((p["key"], p["title"]) for p in papers)
-    ids = {p["key"]: _identity(p) for p in papers}
-    keys = {k: resolver.citing_key(a, t) for k, (a, t) in ids.items()}
-    known = resolver.CACHE.get_many(keys.values())
-    looked = tuple(sorted(k for k, ck in keys.items() if ck in known))
-    memo = _discover_memo
-    if memo.get("sig") == sig and memo.get("looked") == looked and time.time() - memo.get("t", 0) < GRAPH_TTL:
-        res = memo["res"]
-    else:
-        if memo.get("sig") != sig:
-            memo.clear()
-            memo["sig"], memo["index"], memo["in"] = sig, _Index(papers), {}
-        index, inlib = memo["index"], memo["in"]
+_lists_memo: dict | None = None       # {"root", "sig", "looked", "t", "cited", "citing"}
+_lists_thread: threading.Thread | None = None
+_lists_lock, _lists_work = threading.Lock(), threading.Lock()
+_citing_all: dict = {"from": {}, "by": {}}     # the papers citing saved ones, put together: "from": paper -> its lookup
 
-        def saved(arxiv: str | None, title: str | None) -> bool:
-            k = (arxiv or "", title or "")
-            if k not in inlib:
-                inlib[k] = bool(index.find(None, arxiv, (title,)))
-            return inlib[k]
 
-        # citing: all the looked-up lists, together
-        agg: dict[str, dict] = {}
-        for k in looked:
-            for c in known[keys[k]].get("papers") or []:
+def _gather_citing(looked: dict[str, list]) -> dict[str, dict]:
+    """All the looked-up lists, together; only the lists that are new (or looked up again) are read."""
+    have, by = _citing_all["from"], _citing_all["by"]
+    drop = {k for k, v in have.items() if looked.get(k) != v}
+    if drop:
+        for ak, e in list(by.items()):
+            e["links"] = [k for k in e["links"] if k not in drop]
+            if not e["links"]:
+                del by[ak]
+        for k in drop:
+            del have[k]
+    new = [k for k in looked if k not in have]
+    for i in range(0, len(new), 50):
+        part = new[i:i + 50]
+        lists = resolver.CACHE.get_many(looked[k][0] for k in part)
+        for k in part:
+            for c in (lists.get(looked[k][0]) or {}).get("papers") or []:
                 t = c.get("title")
                 if not t:
                     continue
                 ak = "a:" + _bare(c["arxiv"]) if c.get("arxiv") else "t:" + resolver.norm_title(t)
-                e = agg.get(ak)
+                e = by.get(ak)
                 if e is None:
-                    e = agg[ak] = {"title": t, "authors": c.get("authors") or [], "more_authors": c.get("more_authors"),
-                                   "year": c.get("year"), "venue": c.get("venue"), "arxiv": c.get("arxiv"),
-                                   "citations": c.get("citations"), "url": c.get("url"), "date": c.get("date"), "links": []}
+                    e = by[ak] = {"title": t, "authors": c.get("authors") or [], "more_authors": c.get("more_authors"),
+                                  "year": c.get("year"), "venue": c.get("venue"), "arxiv": c.get("arxiv"),
+                                  "citations": c.get("citations"), "url": c.get("url"), "date": c.get("date"), "links": []}
                 if k not in e["links"]:
                     e["links"].append(k)
-        citing = sorted(agg.values(), key=lambda e: (-len(e["links"]), -(e.get("year") or 0), -(e.get("citations") or 0)))
-        citing = [e for e in citing if not saved(e["arxiv"], e["title"])][:limit]
+            have[k] = looked[k]
+    return by
+
+
+def _work_out_lists(papers: list[dict], sig: list, looked: dict[str, list], limit: int) -> dict:
+    global _lists_memo
+    with _lists_work:
+        g = graph(papers, current=True)
+        index = _Index(papers)
+        citing = []
+        for e in sorted(_gather_citing(looked).values(),
+                        key=lambda e: (-len(e["links"]), -(e.get("year") or 0), -(e.get("citations") or 0))):
+            if len(citing) >= limit:
+                break
+            if index.find(None, e["arxiv"], (e["title"],)):
+                continue
+            e = {**e, "links": list(e["links"])}
+            if e["arxiv"]:
+                t = resolver.thumb_path(resolver.ref_key({"arxiv": e["arxiv"]}))
+                if t.exists():
+                    e["thumb"] = f"/thumbs/{t.name}"
+            citing.append(e)
         # cited: from the reference lists (graph), with what is known of them
         cited = []
-        for o in graph()["outside"][:limit]:
+        texts = resolver.CACHE.get_many("abs:" + o["ref"] for o in g["outside"][:limit])
+        for o in g["outside"][:limit]:
             e = {k: o.get(k) for k in ("title", "authors", "year", "venue", "arxiv", "doi", "pdf_urls")} | {"links": o["citers"]}
-            if resolver.thumb_path(o["ref"]).exists():
-                e["thumb"] = f"/thumbs/{resolver.thumb_path(o['ref']).name}"
-            ab = resolver.CACHE.get("abs:" + o["ref"])
+            t = resolver.thumb_path(o["ref"])
+            if t.exists():
+                e["thumb"] = f"/thumbs/{t.name}"
+            ab = texts.get("abs:" + o["ref"])
             if ab and ab.get("text"):
                 e["abstract"] = ab["text"]
             cited.append(e)
-        for e in citing:
-            if e.get("arxiv") and resolver.thumb_path(resolver.ref_key({"arxiv": e["arxiv"]})).exists():
-                e["thumb"] = f"/thumbs/{resolver.ref_key({'arxiv': e['arxiv']})}.jpg"
-        res = {"cited": cited, "citing": citing}
-        memo.update(looked=looked, res=res, t=time.time())
+        _lists_memo = {"root": str(root()), "sig": sig, "looked": looked, "t": time.time(), "cited": cited, "citing": citing}
+        _keep_result("lists", _lists_memo)
+        return _lists_memo
+
+
+def discover(since: float | None = None, limit: int = 1500) -> dict:
+    """The papers around the library that are not in it: "cited" (cited by saved papers) and "citing" (citing
+    them, as far as looked up), each with the saved papers it is linked to ("links"), the most linked first.
+    The lists kept from last time are given at once; when the library changed since, they are brought up to date in
+    the background ("updating"). since: the "t" of the lists the page has: they are left out if still the same."""
+    global _lists_memo, _lists_thread
+    papers = _papers_lately()
+    sig = _links_sig(papers)
+    keys = {p["key"]: resolver.citing_key(p.get("arxiv"), p["title"]) for p in papers}
+    times = resolver.CACHE.times([*keys.values(), _LOOK_ON])
+    looked = {k: [ck, times[ck]] for k, ck in keys.items() if ck in times}
+    auto = bool((resolver.CACHE.get(_LOOK_ON) or {}).get("on"))
+    if auto and len(looked) < len(papers):
+        _look_on(papers)
+    with _lists_lock:
+        d = _lists_memo if _lists_memo and _lists_memo["root"] == str(root()) else _kept("lists")
+        updating = False
+        if d is None:
+            d = _work_out_lists(papers, sig, looked, limit)
+        else:
+            _lists_memo = d
+            updating = d["sig"] != sig or d["looked"] != looked
+            if (updating or time.time() - d["t"] > GRAPH_TTL) and not (_lists_thread and _lists_thread.is_alive()):
+                _lists_thread = threading.Thread(target=_work_out_lists, args=(papers, sig, looked, limit), daemon=True)
+                _lists_thread.start()
     running = bool(_look["thread"] and _look["thread"].is_alive())
-    return {**res, "looked_up": len(looked), "total": len(papers), "running": running,
+    lists = {"same": True} if since == d["t"] else {"cited": d["cited"], "citing": d["citing"]}
+    return {**lists, "t": d["t"], "updating": updating, "looked_up": len(looked), "total": len(papers),
+            "running": running, "auto": auto,
             "done": _look["done"] if running else 0, "todo": _look["todo"] if running else 0, "error": _look["error"] if running else None}
 
 

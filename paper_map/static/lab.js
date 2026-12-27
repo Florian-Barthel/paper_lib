@@ -14,6 +14,7 @@ const LAB = {
   sig: null,          // the library the model is of (keys, titles, folders, years)
   model: null,
   loading: null,      // the request for /api/library-lab under way
+  early: null,        // the request for Explore's lists, sent along with it (lab-explore.js takes it)
   drawn: null,        // view + signature drawn last (a re-read of the same library draws nothing anew)
   hand: null,         // a filter handed to the next view (Overview → Explore): { folder, author, venue, topic, year }
   st: {},             // each view's own state (camera, filters, sort), kept while the page is open
@@ -31,9 +32,11 @@ async function labRender(force = false) {
     if (!box.querySelector(".lab")) box.innerHTML = `<div class="lab lab-wait"><div>Reading the library’s abstracts and citations…</div></div>`;
     try {
       LAB.loading = LAB.loading || fetch("/api/library-lab").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+      if (view === "explore" && !LAB.early && !LAB.st.explore?.raw) { LAB.early = fetch("/api/discover"); LAB.early.catch(() => {}); }
       const d = await LAB.loading;
       LAB.loading = null;
       if (LIB.view !== view) return;
+      if (LAB.drawn === view + sig && box.querySelector(".lab:not(.lab-wait)")) return;     // (drawn meanwhile by another call)
       const t0 = performance.now();
       LAB.model = labModel(LIB.data, d);
       LAB.model.ms = Math.round(performance.now() - t0);

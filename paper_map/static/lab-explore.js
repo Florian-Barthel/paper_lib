@@ -38,7 +38,8 @@ LAB_RENDER.explore = function (box, m) {
   }
   let D = null, items = [];
 
-  // ---- the data: /api/discover (again every few seconds while the citing papers are being looked up)
+  // ---- the data: /api/discover. The server keeps the lists, so they are there at once; they are asked for again
+  // when it is bringing them up to date (papers were added), and every few seconds during a lookup
   const prep = (e, mode) => {
     e.mode = mode;
     e.linked = (e.links || []).map((k) => m.byKey.get(k)).filter(Boolean);
@@ -50,9 +51,20 @@ LAB_RENDER.explore = function (box, m) {
   };
   async function load(post = null) {
     try {
-      const r = post === null ? await fetch("/api/discover")
+      const early = post === null && LAB.early;             // (asked for while the library was being read)
+      LAB.early = null;
+      const r = early ? await early : post === null ? await fetch("/api/discover" + (st.raw ? `?since=${st.raw.t}` : ""))
         : await fetch("/api/discover/look", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: post }) });
-      st.raw = await r.json();
+      if (!r.ok) throw new Error(r.status);
+      const d = await r.json();
+      if (d.same && !st.raw) return load(post);
+      const same = d.same && D;
+      st.raw = { ...st.raw, ...d };
+      if (same) {                                           // the same lists: only how far the lookup is
+        Object.assign(D, d);
+        if (root.isConnected) { paintLook(); again(); }
+        return;
+      }
     } catch { if (!D) list.innerHTML = `<p class="lab-empty">Could not read the papers around your library.</p>`; return; }
     if (!root.isConnected) return;
     use(st.raw);
@@ -65,8 +77,11 @@ LAB_RENDER.explore = function (box, m) {
     const first = !list.querySelector(".lab-new");
     paint();
     if (first && st.scroll) list.scrollTop = st.scroll;
+    again();
+  }
+  function again() {
     clearTimeout(LAB.discoverTimer);
-    if (D.running) LAB.discoverTimer = setTimeout(() => { if (root.isConnected && LIB.view === "explore") load(); }, 6000);
+    if (D.running || D.updating) LAB.discoverTimer = setTimeout(() => { if (root.isConnected && LIB.view === "explore") load(); }, D.running ? 6000 : 1500);
   }
 
   const venueOf = (e) => e.venue || "Unknown";
@@ -117,7 +132,8 @@ LAB_RENDER.explore = function (box, m) {
   function paintLook() {
     if (!D) return;
     const pct = Math.round((D.looked_up / Math.max(1, D.total)) * 100);
-    if (st.mode !== "citing") { look.innerHTML = ""; return; }
+    const upd = D.updating && !D.running ? `<div class="lab-looktext lab-sub">Bringing the list up to date with your library…</div>` : "";
+    if (st.mode !== "citing") { look.innerHTML = upd; return; }
     if (D.running) {
       look.innerHTML = `<div class="lab-lookbar"><div class="lab-lookfill" style="width:${pct}%"></div></div>
         <div class="lab-looktext">Looking up the papers citing yours: ${D.looked_up} of ${D.total} of your papers done${D.error ? ` · <span class="lab-warn">${esc(D.error)}</span>` : ""}
@@ -126,8 +142,8 @@ LAB_RENDER.explore = function (box, m) {
       const left = D.total - D.looked_up, min = Math.max(1, Math.round((left * 2.5) / 60));
       look.innerHTML = `<div class="lab-looktext">The papers citing yours are known for <b>${D.looked_up} of ${D.total}</b> of your papers.
         <button class="btn primary lab-lookbtn" data-look="on">Look up the other ${left}</button>
-        <span class="lab-sub">about ${min} min, in the background (Semantic Scholar, or OpenAlex); you can keep working</span></div>`;
-    } else look.innerHTML = `<div class="lab-looktext lab-sub">Citing papers known for all ${D.total} of your papers (looked up again after three days, when you open a paper’s Cited by).</div>`;
+        <span class="lab-sub">about ${min} min, in the background (Semantic Scholar, or OpenAlex); you can keep working. Only once: what is found is kept, and papers you add later are looked up by themselves.</span></div>` + upd;
+    } else look.innerHTML = `<div class="lab-looktext lab-sub">Citing papers known for all ${D.total} of your papers (looked up again after three days, when you open a paper’s Cited by).${D.auto ? " Papers you add are looked up by themselves." : ""}</div>` + upd;
   }
 
   function paint() {

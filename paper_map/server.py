@@ -1268,9 +1268,9 @@ def get_library_lab():
 
 
 @app.get("/api/discover")
-def get_discover():
+def get_discover(since: float | None = None):
     """Papers that are not saved but cite the saved ones or are cited by them (test view Explore)."""
-    return library.discover()
+    return JSONResponse(library.discover(since))
 
 
 class LookIn(BaseModel):
@@ -1749,6 +1749,12 @@ def get_abstract(job_id: str, idx: int):
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/favicon.ico")
+def favicon():
+    """The tab's icon where no page names one (a PDF opened on its own)."""
+    return FileResponse(STATIC / "favicon.ico")
 
 
 # started last, once every function the workers call is defined
