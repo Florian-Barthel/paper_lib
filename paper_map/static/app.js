@@ -55,12 +55,13 @@ async function startFromUrl(url) {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || r.statusText);
     if (d.new === false) { afterAdding(); showKnownPaper(d.key); return; }     // had it already: show it
+    showAdded(d.key);
   } catch (e) {
     toast("");
     showEmptyError(e.message);
     return;
   }
-  toast(`Added to ${addedTo(folder)}.`, 2500);
+  toast("");
   libraryChanged();
   afterAdding();
 }
@@ -98,7 +99,7 @@ async function addLinks(links) {
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail || r.statusText);
       if (d.new === false) known++;
-      else added++;
+      else { added++; showAdded(d.key); }
     } catch (e) {
       failed.push(link);
     }
@@ -112,7 +113,8 @@ async function addLinks(links) {
         : known === 1 ? "that paper was in your library already" : `${known === 2 ? "both" : "all " + known} papers were in your library already`,
       failed.length ? `${failed.length} link${failed.length === 1 ? " was" : "s were"} not a paper` : ""].filter(Boolean);
     const msg = parts.join("; ") + ".";
-    toast(msg.charAt(0).toUpperCase() + msg.slice(1), failed.length || known ? 6000 : 3000);
+    if (known || failed.length || added > ADDED_MAX) toast(msg.charAt(0).toUpperCase() + msg.slice(1), 6000);
+    else toast("");                                 // (each new one has its card)
     libraryChanged();
     afterAdding();
   } else {
@@ -493,12 +495,12 @@ function openPanel(idx, keepScroll = false) {
 
 // ---- saving papers to the library: a cited paper from its side panel, or the paper that is open
 // (e.g. one opened with "Read this paper")
-function markSaved(btn) {
+function markSaved(btn, nopdf = false) {
   btn.closest(".p-links")?.querySelector(".p-save-in")?.remove();
-  btn.textContent = "✓ In library";
+  btn.textContent = nopdf ? "✓ In library, no PDF" : "✓ In library";
   btn.disabled = true;
   btn.classList.add("saved");
-  btn.title = "This paper is in your library";
+  btn.title = nopdf ? "This paper is in your library without its PDF: add the PDF under Settings › Papers without a PDF" : "This paper is in your library";
   if (state.selected != null) { (state.inLib ||= new Set()).add(state.selected); markLibraryCards(); }
 }
 
@@ -548,7 +550,7 @@ async function checkCitedSaved(idx, btn) {
   const job = state.jobId;
   try {
     const d = await (await fetch(`/api/jobs/${job}/refs/${idx}/library`)).json();
-    if (d.saved && btn.isConnected) markSaved(btn);
+    if (d.saved && btn.isConnected) markSaved(btn, d.nopdf);
   } catch { /* stays a button */ }
 }
 
@@ -581,9 +583,12 @@ async function saveCited(idx, btn, folder = "") {
     const res = await fetch(`/api/jobs/${state.jobId}/refs/${idx}/library${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST" });
     const d = await res.json();
     if (!res.ok) throw new Error(d.detail || res.statusText);
-    markSaved(btn);
+    markSaved(btn, d.nopdf);
     showCitedFolder(idx);
-    toast(d.new ? `“${r.display.title}” added to ${folder ? `the folder “${folder.split("/").pop()}”` : "the library"}.` : "Already in the library.", 2500);
+    const where = folder ? `the folder “${folder.split("/").pop()}”` : "the library";
+    if (d.new || d.attached) showAdded(d.key, { title: r.display.title, nopdf: d.nopdf });
+    toast(d.nopdf ? (d.new ? `No PDF found online for “${r.display.title}” (it may be behind a paywall). It is saved in ${where} without one: add the PDF later under Settings › Papers without a PDF.` : "Already in the library, still without its PDF.")
+      : d.new || d.attached ? "" : "Already in the library.", d.nopdf ? 6000 : 2500);
   } catch (e) {
     btn.disabled = false;
     btn.textContent = "+ Add to library";
@@ -608,7 +613,9 @@ async function savePaper() {
     const res = await fetch(`/api/jobs/${state.jobId}/library`, { method: "POST" });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
     btn.hidden = true;
-    toast("Added to the library.", 2500);
+    const d = await res.json().catch(() => ({}));
+    if (d.key) showAdded(d.key, { title: state.paper?.title });
+    else toast("Added to the library.", 2500);
   } catch (e) {
     toast(e.message, 4000);
   } finally {
@@ -715,7 +722,7 @@ function setupControls() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && $("#empty").classList.contains("overlay")) { closeStart(); return; }
-    if (e.target.matches("input, textarea")) { if (e.key === "Escape") e.target.blur(); return; }
+    if (e.target.matches?.("input, textarea")) { if (e.key === "Escape") e.target.blur(); return; }
     if (e.key === "Escape") closePanel();
   });
 
@@ -749,11 +756,14 @@ setupLibrary();
 setupCitedBy();
 setupReading();
 setupAllNotes();
+setupNoPdf();
+setupIdeas();
 loadNotePrefs();
-// the address says what is shown: #library, #notes (all notes), #settings, or #job=<id> (a paper)
+// the address says what is shown: #library, #notes (all notes), #ideas, #nopdf (papers without a PDF), #settings, or
+// #job=<id> (a paper)
 function loadFromHash() {
   const page = location.hash.replace(/^#/, "");
-  if (page === "library" || page === "notes" || page === "settings") { showPage(page); return; }
+  if (["library", "notes", "ideas", "settings", "nopdf"].includes(page)) { showPage(page); return; }
   showPage(null);
   const m = location.hash.match(/job=(\w+)/);
   if (!m) { if (!state.paper && !state.jobId) { $("#empty").hidden = false; } return; }

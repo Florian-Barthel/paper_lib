@@ -554,6 +554,20 @@ class SectionText:
         x = ln.rect.x0 + frac * ln.rect.width
         return ln.page, _box(pymupdf.Rect(x, ln.rect.y0, min(ln.rect.x1, x + 24), ln.rect.y1))
 
+    def where_span(self, section: str | None, start: int, end: int) -> tuple[int, list[float]] | None:
+        """Page and approximate box of the text from `start` to `end` (one number of "[4, 7, 9, 17]"),
+        by its share of its line's characters (made exact with the page's words afterwards: _snap_cites)."""
+        lst = self._line_pos.get(section)
+        if not lst:
+            return None
+        k = bisect.bisect_right([p for p, _ in lst], start) - 1
+        ls, ln = lst[max(k, 0)]
+        n = max(1, len(ln.text))
+        f0 = min(1.0, max(0.0, (start - ls) / n))
+        f1 = min(1.0, max(f0, (end - ls) / n))
+        x0, x1 = ln.rect.x0 + f0 * ln.rect.width, ln.rect.x0 + f1 * ln.rect.width
+        return ln.page, _box(pymupdf.Rect(x0, ln.rect.y0, max(x1, x0 + 4), ln.rect.y1))
+
     def para_at(self, section: str | None, pos: int) -> int | None:
         lst = self.para_starts.get(section)
         if not lst:
@@ -707,6 +721,7 @@ def parse_pdf(data: bytes) -> Parsed:
     if result is None:
         result = _parse_with_text(lines, rlines, stext, ref_idx, sections)
         method = "text"
+        _snap_cites(doc, result[1])
     references, citations = result
     sec_out = [s for s in sections if s.line_idx != ref_idx]
     pages = [[round(pg.rect.width, 1), round(pg.rect.height, 1), _columns(pg, lines)] for pg in doc]
@@ -881,6 +896,57 @@ def _where(stext: SectionText, sec, pos) -> dict:
     return {"page": w[0], "rect": w[1]} if w else {}
 
 
+def _where_span(stext: SectionText, sec, start: int, end: int) -> dict:
+    w = stext.where_span(sec, start, end)
+    return {"page": w[0], "rect": w[1]} if w else {}
+
+
+def _numeric_parts(inner: str, base: int) -> list[tuple[int, int, int, str | None]]:
+    """Each number of "4, 7, 9-12" with where it is written: (number, start, end, its digits as printed).
+    The numbers inside a range ("10, 11" of "9-12") are not printed: the whole range is their place."""
+    out = []
+    for m in re.finditer(r"(\d+)(?:\s*[-–—]\s*(\d+))?", inner):
+        a = int(m.group(1))
+        if m.group(2) is None:
+            out.append((a, base + m.start(1), base + m.end(1), m.group(1)))
+            continue
+        b = int(m.group(2))
+        if not 0 < b - a < 30:
+            continue
+        out.append((a, base + m.start(1), base + m.end(1), m.group(1)))
+        out += [(n, base + m.start(), base + m.end(), None) for n in range(a + 1, b)]
+        out.append((b, base + m.start(2), base + m.end(2), m.group(2)))
+    return out
+
+
+def _snap_cites(doc, citations: list[dict]) -> None:
+    """Citations found in the text: each box moved onto its number as printed (the page's words), as the
+    box from the share of characters is only near it (letters are not all as wide)."""
+    words: dict[int, list] = {}
+    for c in citations:
+        tok = c.pop("_tok", None)
+        if not tok or c.get("page") is None or not c.get("rect"):
+            continue
+        if c["page"] not in words:
+            words[c["page"]] = doc[c["page"]].get_text("words")
+        x0, y0, x1, y1 = c["rect"]
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        best, bd = None, 40.0
+        rx = re.compile(rf"(?<!\d){tok}(?!\d)")
+        for w in words[c["page"]]:
+            if not (w[1] - 1 <= cy <= w[3] + 1):
+                continue
+            for m in rx.finditer(w[4]):
+                n = max(1, len(w[4]))
+                wx0 = w[0] + (w[2] - w[0]) * m.start() / n
+                wx1 = w[0] + (w[2] - w[0]) * m.end() / n
+                d = abs((wx0 + wx1) / 2 - cx)
+                if d < bd:
+                    best, bd = [wx0, w[1], wx1, w[3]], d
+        if best:
+            c["rect"] = _box(pymupdf.Rect(*best))
+
+
 def _expand_numeric(inner: str) -> list[int]:
     out = []
     for part in re.split(r"[,;]", inner):
@@ -926,26 +992,30 @@ def _parse_with_text(lines, rlines, stext, ref_idx, sections):
             by_label = {int(r["label"]): r["idx"] for r in references if r["label"] and r["label"].isdigit()}
             for m in re.finditer(r"\[(\s*\d+(?:\s*[-–—,;]\s*\d+)*\s*)\]", txt):
                 gid += 1
-                for n in _expand_numeric(m.group(1)):
+                if not _expand_numeric(m.group(1)):
+                    continue
+                for n, s0, s1, tok in _numeric_parts(m.group(1), m.start(1)):    # each number its own box
                     ri = by_label.get(n)
                     if ri is None or (ri, sec, m.start()) in seen:
                         continue
                     seen.add((ri, sec, m.start()))
                     citations.append({"ref": ri, "section": sec, "para": stext.para_at(sec, m.start()),
                                       "context": stext.context(sec, m.start()), "group": gid,
-                                      **_where(stext, sec, m.start())})
+                                      **_where_span(stext, sec, s0, s1), "_tok": tok})
         elif alpha:                          # "[Goo+14; KLA19]"
             by_label = {r["label"]: r["idx"] for r in references if r["label"]}
             for m in re.finditer(r"\[([^\[\]]{2,160})\]", txt):
                 gid += 1
-                for lab in re.split(r"[,;]", m.group(1)):
+                for lm in re.finditer(r"[^,;]+", m.group(1)):          # each label its own box
+                    lab = lm.group(0)
                     ri = by_label.get(re.sub(r"\s+", "", lab))
                     if ri is None or (ri, sec, m.start()) in seen:
                         continue
                     seen.add((ri, sec, m.start()))
+                    s0 = m.start(1) + lm.start() + (len(lab) - len(lab.lstrip()))
                     citations.append({"ref": ri, "section": sec, "para": stext.para_at(sec, m.start()),
                                       "context": stext.context(sec, m.start()), "group": gid,
-                                      **_where(stext, sec, m.start())})
+                                      **_where_span(stext, sec, s0, m.start(1) + lm.start() + len(lab.rstrip()))})
         else:
             for r in references:
                 if not r["first_author"] or not r["year"]:
@@ -959,5 +1029,5 @@ def _parse_with_text(lines, rlines, stext, ref_idx, sections):
                     gid += 1
                     citations.append({"ref": r["idx"], "section": sec, "para": stext.para_at(sec, m.start()),
                                       "context": stext.context(sec, m.start()), "group": gid,
-                                      **_where(stext, sec, m.start())})
+                                      **_where_span(stext, sec, m.start(), m.end())})
     return references, citations

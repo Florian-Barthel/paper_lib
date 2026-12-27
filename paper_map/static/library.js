@@ -5,7 +5,7 @@
 const LIB = {
   data: null, page: null,
   // how the papers are shown: a grid or the Map (kept in the browser); the cards have one size
-  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return v === "list" ? v : "map"; } catch { return "map"; } })(),
+  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return ["list", "explore", "overview"].includes(v) ? v : "map"; } catch { return "map"; } })(),
   size: "s",
   // the conference tags on the cards (CVPR'24): shown or not. Kept in the library (so another computer
   // has it too), off until switched on; taken from the library when it is first read
@@ -110,8 +110,10 @@ function applyLibView() {
   const box = $("#lib-body");
   box.classList.toggle("map", isCanvasView());
   box.classList.toggle("filelist", LIB.view === "list");
+  box.classList.toggle("labv", isLabView());             // a test view (lab.js)
   // the list view has no Appearance (the column always shows the conference) and no hidden groups
-  $("#lib-groups").hidden = LIB.view === "list";
+  $("#lib-groups").hidden = LIB.view === "list" || isLabView();
+  $("#lib-new-folder").hidden = isLabView();
   box.closest(".lib-wrap")?.classList.add("wide");          // both views use the whole window
   ["l", "s"].forEach((z) => box.classList.toggle("size-" + z, LIB.size === z));
   $("#lib-view").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === LIB.view));
@@ -124,7 +126,8 @@ function applyLibView() {
 
 // ---------------------------------------------------------------------------- pages
 // show a page (called for the address: use goPage to go somewhere)
-function showPage(name) {           // "library", "notes", "settings" or null (back to the paper / start)
+function showPage(name) {           // "library", "notes", "ideas", "settings", "nopdf" or null (back to the paper / start)
+  if (LIB.page === "ideas" && name !== "ideas") ideaSave();      // (what was written in an idea, saved now)
   LIB.page = name;
   document.body.classList.toggle("page-open", !!name);
   document.body.classList.toggle("page-library", name === "library");
@@ -133,9 +136,12 @@ function showPage(name) {           // "library", "notes", "settings" or null (b
   $("#library-page").hidden = name !== "library";
   $("#settings-page").hidden = name !== "settings";
   $("#allnotes-page").hidden = name !== "notes";
+  $("#nopdf-page").hidden = name !== "nopdf";
+  $("#ideas-page").hidden = name !== "ideas";
   $("#btn-allnotes").classList.toggle("on", name === "notes");
+  $("#btn-ideas").classList.toggle("on", name === "ideas");
   $("#btn-library").classList.toggle("on", name === "library");
-  $("#btn-settings").classList.toggle("on", name === "settings");
+  $("#btn-settings").classList.toggle("on", name === "settings" || name === "nopdf");
   // on the library / settings: the way back to the paper that is open
   const title = state.paper?.title || $("#paper-title").textContent || "";
   $("#btn-to-paper").hidden = !(name && state.jobId);
@@ -146,6 +152,8 @@ function showPage(name) {           // "library", "notes", "settings" or null (b
   if (name === "library") renderLibrary();
   if (name === "settings") renderSettings();
   if (name === "notes") renderAllNotes();
+  if (name === "nopdf") renderNoPdf();
+  if (name === "ideas") renderIdeas();
 }
 
 // ---------------------------------------------------------------------------- library
@@ -216,7 +224,7 @@ async function renderLibrary({ refresh = false } = {}) {
   // rename or an open menu would close, a paper just moved on the Map would jump back while its file is
   // still being moved. Do it once they are done. (Asked before the library is read, and again once it
   // is: a drag may have begun while it was read.)
-  const busy = () => LIB.dragging || LIB.moving || MAP.dragging || document.activeElement?.matches?.("#lib-body input.fmap-rename, #lib-body input.fl-rename, #lib-body #map-q") || LIB.fdrag;
+  const busy = () => LIB.dragging || LIB.moving || MAP.dragging || document.activeElement?.matches?.("#lib-body input.fmap-rename, #lib-body input.fl-rename, #lib-body #map-q, #lib-body .lab input") || LIB.fdrag;
   const later = () => {
     LIB.renderLater = true;
     clearTimeout(LIB.laterTimer);
@@ -256,11 +264,12 @@ async function renderLibrary({ refresh = false } = {}) {
 // the library as it was last read, in the view chosen
 function paintLibrary() {
   const box = $("#lib-body");
-  const { papers, folders, root } = LIB.data;
+  const { papers, folders } = LIB.data;
   applyLibView();
+  paintNoPdfButton();
   $("#lib-count").textContent = papers.length === 1 ? "1 paper" : `${papers.length} papers`;
-  $("#lib-root").textContent = root;
   if (LIB.view === "list") { renderFileList(); return; }
+  if (isLabView()) { labRender(); return; }
   if (!papers.length && !folders.length) {
     box.innerHTML = `<p class="lib-empty">No papers yet. Add one with <b>Add paper</b> (a PDF, an arXiv ID or a link) or drop PDFs here; every paper you open is saved here automatically.</p>`;
     return;
@@ -287,17 +296,16 @@ async function addToLibrary(files) {
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail || r.statusText);
       if (d.new === false) { known.push(f.name); lastKnown = d.key; }
-      else added++;
+      else { added++; showAdded(d.key, { title: f.name.replace(/\.pdf$/i, "") }); }
     } catch (e) {
       failed.push(`${f.name}: ${e.message}`);
     }
   }
   // one PDF that was in the library already: shown where it is
   if (pdfs.length === 1 && known.length) { showKnownPaper(lastKnown); return true; }
-  toast(failed.length ? `Could not add ${failed.join("; ")}`
-    : (added === 1 ? `Added to ${addedTo(folder)}.` : added ? `${added} papers added to ${addedTo(folder)}.` : "")
-      + (known.length ? ` ${known.length === 1 ? "One was" : known.length + " were"} in it already.` : ""),
-  failed.length || known.length ? 5000 : 2500);
+  toast(failed.length ? `Could not add ${failed.join("; ")}`          // (each new one has its card)
+    : known.length ? `${added ? `${added} added. ` : ""}${known.length === 1 ? "One was" : known.length + " were"} in your library already.` : "",
+  5000);
   if (failed.length && !$("#empty").hidden) showEmptyError(`Could not add ${failed.join("; ")}`);
   libraryChanged();
   return added + known.length > 0;
@@ -305,9 +313,11 @@ async function addToLibrary(files) {
 
 // a paper added again (it was in the library already): the library shows it, with its preview open, and
 // says where it is; on the map it is brought into view, in the list scrolled to
-async function showKnownPaper(key) {
-  toast("That paper is in your library already.", 4000);
+async function showKnownPaper(key, again = true) {      // again: it was added again (says so); else just shown
+  if (again) toast("That paper is in your library already.", 4000);
   if (LIB.page !== "library") goPage("library");
+  if (typeof isLabView === "function" && isLabView(LIB.view)) $('#lib-view button[data-v="list"]')?.click();   // (test views show no cards)
+  if (LIB.readingOnly && !LIB.data?.papers.find((x) => x.key === key)?.reading) $("#lib-reading")?.click();   // (hidden by the filter)
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const there = LIB.data?.papers.find((x) => x.key === key);
   if (LIB.view === "list" && there) flGo(there.folder || "");          // the list: in its folder
@@ -317,7 +327,7 @@ async function showKnownPaper(key) {
   if (!p || !el) return;
   const known = new Set(LIB.data.folders.map((f) => f.id));
   const where = known.has(p.folder) ? p.folder.split("/").join(" / ") : "Unsorted";
-  toast(`Already in your library: “${shortTitle(p.title)}”, in ${where}.`, 5000);
+  if (again) toast(`Already in your library: “${shortTitle(p.title)}”, in ${where}.`, 5000);
   previewLibraryPaper(key);
   const stage = $("#lib-body .map-stage");
   if (stage && MAP.view) {                       // Map, Connections: the card in the middle, close enough to see
@@ -562,13 +572,16 @@ async function previewLibraryPaper(key) {
       ${counts ? `<span class="p-cites">${esc(counts)}</span>` : ""}
     </div>
     <div class="p-venue" id="lib-venue-full" hidden></div>
-    <div class="p-links"><button class="p-read" id="lib-open" title="Open this paper in the reader (or double-click the paper)">Open paper</button><button class="p-reading" id="lib-preview-reading"></button><span id="lib-links"></span></div>
+    ${p.nopdf ? `<div class="p-nopdf"><b>No PDF yet.</b> ${p.source ? esc(p.source[0].toUpperCase() + p.source.slice(1)) + "; " : ""}its PDF couldn't be found online (it may be behind a paywall). Add it when you have it: here, by dropping it on “Papers without a PDF” (in Settings), or by putting it into the library folder.</div>
+    <div class="p-links"><button class="p-read" id="lib-attach" title="Choose this paper's PDF">Add PDF…</button><button class="p-reading" id="lib-find" title="Look for a PDF online again (arXiv, Semantic Scholar, …)">Look online</button><button class="p-reading" id="lib-preview-reading"></button></div>
+    <div class="p-links">${nopdfLinks(p)}</div>`
+    : `<div class="p-links"><button class="p-read" id="lib-open" title="Open this paper in the reader (or double-click the paper)">Open paper</button><button class="p-reading" id="lib-preview-reading"></button><span id="lib-links"></span></div>`}
     <div class="p-h">In your library</div>
     <div class="p-folder-row"><span class="p-note">Folder</span>${folderPicker(LIB.data.folders.map((f) => f.id), known)}</div>
     ${p.stack && stackKeys(p.stack, p.folder).length > 1 ? `<div class="p-note p-in-stack">${STACK_SVG} In the stack “${esc(stackName(p.stack, stackKeys(p.stack, p.folder).map((k) => LIB.data.papers.find((x) => x.key === k)).sort(libByDate)))}” · <a href="#" id="lib-show-stack">Show the stack</a></div>` : ""}
     ${p.path ? `<div class="p-note"><span class="lib-preview-path" id="lib-path">${esc(p.path)}</span></div>` : ""}
     <div class="p-links p-manage">
-      <button class="p-reading" id="lib-supp" title="Choose a supplementary material PDF to attach to this paper">${p.supp ? "Replace supplementary" : "Add supplementary material"}</button>
+      ${p.nopdf ? "" : `<button class="p-reading" id="lib-supp" title="Choose a supplementary material PDF to attach to this paper">${p.supp ? "Replace supplementary" : "Add supplementary material"}</button>`}
       ${p.supp ? `<button class="p-reading" id="lib-supp-del" title="Remove the supplementary material (moved to the library's .trash folder)">Remove supplementary</button>` : ""}
       ${p.teaser_own ? `<button class="p-reading" id="lib-teaser-auto" title="The teaser is a box you chose in the paper: take the one found by itself again (usually Figure 1)">Use automatic teaser</button>` : ""}
       <button class="p-reading p-danger" id="lib-del" title="Remove from the library (moved to the library's .trash folder)">Remove from library</button>
@@ -583,8 +596,14 @@ async function previewLibraryPaper(key) {
     if ($("#lib-path")) $("#lib-path").textContent = path || "";
     if (LIB.page === "library") renderLibrary();
   });
-  $("#lib-open").onclick = () => openLibraryPaper(key);
-  $("#lib-supp").onclick = () => { LIB.suppKey = key; $("#lib-supp-file").click(); };
+  if ($("#lib-open")) $("#lib-open").onclick = () => openLibraryPaper(key);
+  if ($("#lib-attach")) $("#lib-attach").onclick = () => attachPdf(key);
+  if ($("#lib-find")) $("#lib-find").onclick = async (e) => {
+    e.target.disabled = true;
+    e.target.textContent = "Looking…";
+    if (!(await findPdfOnline(key)) && e.target.isConnected) { e.target.disabled = false; e.target.textContent = "Look online"; }
+  };
+  if ($("#lib-supp")) $("#lib-supp").onclick = () => { LIB.suppKey = key; $("#lib-supp-file").click(); };
   if ($("#lib-supp-del")) $("#lib-supp-del").onclick = () => removeSupp(key);
   if ($("#lib-teaser-auto")) $("#lib-teaser-auto").onclick = async (e) => {
     e.target.disabled = true;
@@ -596,7 +615,7 @@ async function previewLibraryPaper(key) {
     if (LIB.previewKey === key && !LIB.previewStack) previewLibraryPaper(key);
   };
   $("#lib-del").onclick = async () => {
-    if (!confirm(`Remove “${p.title}” from the library?\n\nIts PDF, notes and review are moved to the .trash folder inside the library folder.`)) return;
+    if (!confirm(`Remove “${p.title}” from the library?\n\nIts ${p.nopdf ? "" : "PDF, "}notes and review are moved to the .trash folder inside the library folder.`)) return;
     await fetch(`/api/library/${key}`, { method: "DELETE" });
     closePanel();
     renderLibrary();
@@ -624,9 +643,9 @@ async function previewLibraryPaper(key) {
   let d = {};
   try { d = await (await fetch(`/api/library/${key}/details`)).json(); } catch { /* offline */ }
   if (LIB.previewKey !== key || !$("#lib-abstract")) return;
-  $("#lib-abstract").innerHTML = d.abstract ? esc(d.abstract) : `<span class="p-note">No abstract found in the PDF.</span>`;
+  $("#lib-abstract").innerHTML = d.abstract ? esc(d.abstract) : `<span class="p-note">${p.nopdf ? "No abstract known." : "No abstract found in the PDF."}</span>`;
   if (d.venue_full && d.venue_full !== p.venue) { $("#lib-venue-full").hidden = false; $("#lib-venue-full").textContent = d.venue_full; }
-  if (d.arxiv) $("#lib-links").innerHTML = `<a href="https://arxiv.org/abs/${esc(d.arxiv)}" target="_blank" rel="noopener">arXiv ↗</a>`;
+  if (d.arxiv && $("#lib-links")) $("#lib-links").innerHTML = `<a href="https://arxiv.org/abs/${esc(d.arxiv)}" target="_blank" rel="noopener">arXiv ↗</a>`;
 }
 
 // the paper shown in the panel is outlined (also after the list is drawn again)
@@ -638,9 +657,14 @@ function markPreviewed() {
 }
 
 async function openLibraryPaper(key) {
+  const p = LIB.data?.papers.find((x) => x.key === key);
+  if (p?.nopdf) {
+    toast("This paper has no PDF yet: add it in its side panel.", 3500);
+    if (LIB.page === "library") previewLibraryPaper(key);
+    return;
+  }
   LIB.previewKey = null;
   closePanel();
-  const p = LIB.data?.papers.find((x) => x.key === key);
   toast(`Opening “${p ? p.title : "paper"}”…`);
   try {
     const r = await fetch(`/api/library/${key}/open`, { method: "POST" });
@@ -691,7 +715,6 @@ function setupLibrary() {
   $("#btn-library").onclick = () => goPage("library");
   $("#btn-to-paper").onclick = () => goPage(null);
   $("#btn-settings").onclick = () => goPage(LIB.page === "settings" && state.jobId ? null : "settings");
-  $("#lib-change").onclick = () => goPage("settings");
   $("#lib-add").onclick = () => openStart();
   // Escape on a page goes back to the open paper
   document.addEventListener("keydown", (e) => {
@@ -729,6 +752,7 @@ async function renderSettings() {
       ? `<span class="st-label">Found on this computer:</span>` + s.suggestions.map((x) => `<button class="btn st-sug" data-path="${esc(x.path)}" title="${esc(x.path)}">${x.path === s.library_dir ? `${esc(x.name)} · in use` : x.papers ? `${esc(x.name)} · library with ${nPapers(x.papers)}` : `New library in ${esc(x.name)}`}</button>`).join("")
       : "";
     LIB.settings = s;
+    paintNoPdfButton();
     renderWelcome(s);
     showVersion(s);
     checkDir();

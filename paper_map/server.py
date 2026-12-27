@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, abstracts, library, papermeta, resolver, venues
+from . import __version__, abstracts, ideas, library, papermeta, resolver, venues
 from .pdfparse import parse_pdf
 from .html_teaser import teaser_from_html
 from .teaser import extract_teaser, teaser_from_box
@@ -495,6 +495,8 @@ def _run(job: Job, data: bytes) -> None:
         if library.has(job.key):
             library.update(job.key, title=p.title, pages=len(p.pages))
             library.save_cites(job.key, p.references, p.citations)
+            if library.claim_waiting(job.key, (p.title,)):
+                print(f"[paper-lib] {p.title}: the PDF of a paper that waited for it", flush=True)
             if library.info(job.key).get("meta_v") != library.META_V:
                 threading.Thread(target=library.fill_meta, args=(job.key, data, p.title), daemon=True).start()
     except OSError:
@@ -656,16 +658,24 @@ def _drop_cited(key: str | None, pkey: str) -> None:
         pass                    # (in use: it just stays)
 
 
-def _cited_pdf(parsed: dict, key: str) -> bytes:
-    """A cited paper's PDF (downloaded once and kept in the cache until the paper is in the library)."""
+def _cited_pdf(parsed: dict, key: str, fresh: bool = False) -> bytes:
+    """A cited paper's PDF (downloaded once and kept in the cache until the paper is in the library).
+    fresh: looked up online again first (asked for by hand)."""
     path = _cited_file(key)
     if path.exists():
         return path.read_bytes()
-    meta = resolver.cached(parsed) or resolver.resolve(parsed)
-    urls = list(meta.get("pdf_urls") or [])
-    if meta.get("arxiv") and f"https://arxiv.org/pdf/{meta['arxiv']}" not in urls:
-        urls.insert(0, f"https://arxiv.org/pdf/{meta['arxiv']}")
+    def urls_of(meta: dict) -> list[str]:
+        urls = list(meta.get("pdf_urls") or [])
+        if meta.get("arxiv") and f"https://arxiv.org/pdf/{meta['arxiv']}" not in urls:
+            urls.insert(0, f"https://arxiv.org/pdf/{meta['arxiv']}")
+        return urls
+    meta = resolver.resolve(parsed, fresh=True) if fresh else resolver.cached(parsed) or resolver.resolve(parsed)
+    urls = urls_of(meta)
     data = resolver.download_pdf(urls) if urls else None
+    if not data and meta.get("partial") and not fresh:
+        # the lookup found nothing (a service may have been busy then): asked for now, so look again
+        urls2 = [u for u in urls_of(resolver.resolve(parsed, fresh=True)) if u not in urls]
+        data = resolver.download_pdf(urls2) if urls2 else None
     if not data:
         raise HTTPException(404, "No PDF found for this paper.")
     PDF_DIR.mkdir(parents=True, exist_ok=True)
@@ -686,6 +696,12 @@ def open_cited(job_id: str, idx: int):
     except OSError:
         data = None
     data = data or _cited_pdf(parsed, key)
+    if found and library.waits(found):             # saved without its PDF: now it has it
+        try:
+            library.attach_pdf(found, data, f"{(ref.get('display') or {}).get('title') or 'paper'}.pdf")
+            _drop_cited(key, hashlib.sha1(data).hexdigest()[:20])
+        except (ValueError, OSError):
+            traceback.print_exc()
     name = (ref.get("display") or {}).get("title") or parsed.get("title") or "paper.pdf"
     out = _start(name, data, source=", ".join(filter(None, [parsed.get("title"), "cited paper"])))
     new = JOBS[out["id"]]
@@ -706,9 +722,10 @@ def cited_in_library(job_id: str, idx: int):
     job, ref, parsed, key = _cited(job_id, idx)
     opened = JOBS.get(OPENED.get(key) or "")
     found = _in_library(ref, parsed, key) or (opened.key if opened and library.has(opened.key) else None)
-    path = library.info(found).get("pdf") if found else None
-    return {"saved": found is not None, "key": found, "reading": bool(found and library.info(found).get("reading")),
-            "path": path, "folder": path.rsplit("/", 1)[0] if path and "/" in path else "",
+    i = library.info(found) if found else {}
+    path = i.get("pdf")
+    return {"saved": found is not None, "key": found, "reading": bool(i.get("reading")), "nopdf": bool(i.get("nopdf")),
+            "path": path, "folder": i.get("folder", "") if i.get("nopdf") else path.rsplit("/", 1)[0] if path and "/" in path else "",
             "folders": [f["id"] for f in library.folders()] if found else []}
 
 
@@ -742,12 +759,36 @@ def save_cited(job_id: str, idx: int, folder: str = ""):
     """Put a cited paper into the library (its PDF is downloaded if need be), without opening it: in the
     given folder, else in none."""
     job, ref, parsed, key = _cited(job_id, idx)
-    found = _in_library(ref, parsed, key)
-    if found:                        # already there: nothing to download
-        return {"key": found, "new": False}
-    data = _cited_pdf(parsed, key)
-    pkey = hashlib.sha1(data).hexdigest()[:20]
     title = (ref.get("display") or {}).get("title") or parsed.get("title") or "paper"
+    found = _in_library(ref, parsed, key)
+    if found and not library.waits(found):          # already there: nothing to download
+        return {"key": found, "new": False}
+    try:
+        data = _cited_pdf(parsed, key)
+    except HTTPException as e:
+        if e.status_code != 404:
+            raise
+        if found:                    # waiting for its PDF already
+            return {"key": found, "new": False, "nopdf": True}
+        # no PDF to be had (e.g. behind a paywall): saved without it, to add the PDF later
+        meta = resolver.cached(parsed) or {}
+        abstract = (abstracts.cached(key) or {}).get("text")
+        known = _known(ref)
+        if not known["authors"] and parsed.get("authors"):      # as the reference list gives them
+            known["authors"] = [str(parsed["authors"])]
+        try:
+            wkey, new = library.add_waiting(
+                key, title, f"cited in {job.paper.get('title') or 'a paper'}", folder, known,
+                {k: v for k, v in parsed.items() if k in ("raw", "title", "authors", "first_author", "year", "venue", "arxiv")},
+                doi=meta.get("doi"), arxiv=meta.get("arxiv"), abstract=abstract, thumb=resolver.thumb_path(key))
+        except ValueError:
+            raise HTTPException(400, "Unknown folder.")
+        return {"key": wkey, "new": new, "nopdf": True}
+    if found:                        # waiting for its PDF: here it is
+        pkey = library.attach_pdf(found, data, f"{title}.pdf")
+        _drop_cited(key, pkey)
+        return {"key": pkey, "new": False, "attached": True}
+    pkey = hashlib.sha1(data).hexdigest()[:20]
     try:
         new = library.add(pkey, data, title, f"cited in {job.paper.get('title') or 'a paper'}", ref_key=key, folder=folder)
     except ValueError:
@@ -1058,8 +1099,9 @@ def job_in_library(job_id: str):
 @app.post("/api/jobs/{job_id}/library")
 def save_job(job_id: str):
     """Add the open paper (e.g. a cited paper opened with "Read this paper") to the library."""
-    _keep(_job(job_id))
-    return {"saved": True}
+    job = _job(job_id)
+    _keep(job)
+    return {"saved": True, "key": job.key}
 
 
 @app.get("/api/jobs/{job_id}/notes")
@@ -1156,15 +1198,75 @@ def put_review(job_id: str, review: dict):
 _KEY = re.compile(r"[0-9a-f]{20}")
 
 
-def _lib_key(key: str) -> str:
-    if not _KEY.fullmatch(key) or not library.has(key):
+def _lib_key(key: str, pdf: bool = False) -> str:
+    """A paper of the library (pdf: one that has its PDF, not one waiting for it)."""
+    if not _KEY.fullmatch(key) or not library.exists(key):
         raise HTTPException(404, "That paper is not in the library.")
+    if pdf and library.waits(key):
+        raise HTTPException(409, "This paper has no PDF yet: add it in the paper's side panel.")
     return key
+
+
+@app.post("/api/library/{key}/pdf")
+async def attach_library_pdf(key: str, file: UploadFile = File(...)):
+    """The PDF of a paper that waited for it."""
+    key = _lib_key(key)
+    if not library.waits(key):
+        raise HTTPException(400, "This paper has its PDF already.")
+    data = await file.read()
+    if not data.startswith(b"%PDF-"):
+        raise HTTPException(400, "That file is not a PDF.")
+    try:
+        return {"key": library.attach_pdf(key, data, file.filename or None)}
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/library/{key}/find-pdf")
+def find_library_pdf(key: str):
+    """Look online again for the PDF of a paper that waits for it."""
+    key = _lib_key(key)
+    i = library.info(key)
+    if not i.get("nopdf"):
+        return {"key": key, "found": True}
+    ref = i.get("ref") or {"title": i.get("title")}
+    rk = i.get("ref_key") or resolver.ref_key(ref)
+    try:
+        data = _cited_pdf(ref, rk, fresh=True)
+    except HTTPException:
+        library.update(key, pdf_checked=time.time())
+        return {"key": key, "found": False}
+    pkey = library.attach_pdf(key, data, f"{i.get('title') or 'paper'}.pdf")
+    _drop_cited(rk, pkey)
+    return {"key": pkey, "found": True}
 
 
 @app.get("/api/library-graph")
 def get_library_graph():
     return library.graph()
+
+
+@app.get("/api/library-lab")
+def get_library_lab():
+    """What the test views need besides the listing: abstracts, citations, often-cited papers not saved."""
+    return library.lab()
+
+
+@app.get("/api/discover")
+def get_discover():
+    """Papers that are not saved but cite the saved ones or are cited by them (test view Explore)."""
+    return library.discover()
+
+
+class LookIn(BaseModel):
+    on: bool = True
+
+
+@app.post("/api/discover/look")
+def post_discover_look(body: LookIn):
+    """Look up (in the background) the papers citing each saved paper whose citing papers are not known yet; or stop."""
+    library.look_up_citing(body.on)
+    return library.discover()
 
 
 @app.get("/api/library")
@@ -1188,9 +1290,55 @@ def get_library_search(q: str = ""):
     return library.search(q[:300])
 
 
+@app.get("/api/library/{key}/card")
+def get_library_card(key: str):
+    """One paper as in the listing (title, authors, folder, teaser...): the card shown when it was just added."""
+    c = library.card(_lib_key(key))
+    if c is None:
+        raise HTTPException(404, "Not in the library.")
+    busy = any(j.key == c["key"] and j.status not in ("done", "error") for j in list(JOBS.values()))
+    return {**c, "busy": busy}
+
+
 @app.get("/api/library/{key}/details")
 def get_library_details(key: str):
     return library.details(_lib_key(key))
+
+
+# ---- ideas (the Ideas page): notes of your own, kept in the library folder (ideas.py)
+class IdeaIn(BaseModel):
+    title: str = ""
+    text: str = ""
+    base: float | None = None          # when it was last changed, as the page knows it
+
+
+@app.get("/api/ideas")
+def get_ideas():
+    return {"ideas": ideas.all_ideas()}
+
+
+@app.post("/api/ideas")
+def post_idea(body: IdeaIn):
+    return {"idea": ideas.create(body.title, body.text)}
+
+
+@app.put("/api/ideas/{iid}")
+def put_idea(iid: str, body: IdeaIn):
+    try:
+        return ideas.save(iid, body.title, body.text, body.base)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.delete("/api/ideas/{iid}")
+def delete_idea(iid: str):
+    try:
+        ideas.delete(iid)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
 
 
 @app.get("/api/library-notes")
@@ -1255,7 +1403,7 @@ def delete_library_teaser(key: str):
 def open_library_paper(key: str):
     """Open a saved paper: the job already running for it, or a new one (with the cited papers'
     lookups, abstracts and teasers taken from the library first, so nothing is fetched again)."""
-    key = _lib_key(key)
+    key = _lib_key(key, pdf=True)
     live = [j for j in JOBS.values() if j.key == key and j.status != "error"]
     if live:
         job = max(live, key=lambda j: j.started)
@@ -1276,7 +1424,7 @@ def open_library_paper(key: str):
 @app.post("/api/library/{key}/supp")
 async def add_supp(key: str, file: UploadFile = File(...)):
     """Attach supplementary material to a saved paper (replaces an earlier one)."""
-    key = _lib_key(key)
+    key = _lib_key(key, pdf=True)
     data = await file.read()
     if not data.startswith(b"%PDF-"):
         raise HTTPException(400, "That file is not a PDF.")

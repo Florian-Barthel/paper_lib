@@ -85,6 +85,7 @@ async function toggleCitedReading(idx, btn) {
     const on = await setReading(key, !btn.classList.contains("on"));
     btn.dataset.key = key;
     paintReading(btn, on);
+    if (added) showAdded(key);
     toast(on ? (added ? "Added to your library and your reading list." : "On your reading list.") : "Taken off your reading list.", 2500);
   } catch (e) {
     paintReading(btn, btn.classList.contains("on"));
@@ -103,7 +104,7 @@ function paintReadingFilter() {
   const n = (LIB.data?.papers || []).filter((p) => p.reading).length;
   b.classList.toggle("on", LIB.readingOnly);
   b.innerHTML = `${BOOKMARK_SVG}<span>Reading list</span><span class="lib-reading-n">${n}</span>`;
-  b.hidden = isCanvasView();                     // the map views always show the whole library
+  b.hidden = isCanvasView() || isLabView();      // the map and the test views always show the whole library
 }
 
 function setupReading() {

@@ -91,6 +91,37 @@ def _is_initial(tok: str) -> bool:
         "Jr.", "Sr.", "St.", "Th.", "Ch.", "Ph.", "Sh.", "Kh.", "Zh."}
 
 
+# where a title ends: a full stop (or ? !) after a word, before the venue, a year, "arXiv", a link...
+_TITLE_END_RE = re.compile(r"(?:(?<=[^\W_]{2})|(?<=[^\W_]\)))[.?!]\s+(?=[A-Z(]|In\b|\d{4}|arXiv|abs/|preprint|pp\.|vol|https?://|www\.)")
+# the authors and then the year in brackets (Springer, APA): "Chou G, Bahat Y, Heide F (2023) ", "Ho, J. (2020). "
+_AUTHORS_YEAR_RE = re.compile(r"([^()]{2,1200}?[^\W\d_]\.?)\s*\((?:19|20)\d\d[a-z]?\)[.,:]?\s+(?=\S)")
+
+
+_NAME = r"[^\W\d_][^,.;:()]{0,40}?,\s*(?:[^\W\d_]{1,2}\.\s?-?\s?){1,4}"
+_SURNAME_INITIALS_RE = re.compile(rf"{_NAME}(?:,\s*{_NAME})*(?:,?\s*(?:and|&)\s+{_NAME})?(?:,?\s*et al\.)?(?=\s)")
+
+
+def _author_list(text: str) -> bool:
+    """Only names: "Chou G, Bahat Y, Heide F", "Chen DZ, ..., et al" (Springer), "Ho, J., Jain, A., & Abbeel, P." (APA)."""
+    parts = [p.strip(" .") for p in re.split(r",\s*|\s+(?:and|&)\s+|^\s*&\s*", text.strip(" ,")) if p.strip(" .&")]
+    parts = [re.sub(r"^(?:and|&)\s+", "", p) for p in parts]
+    if not parts:
+        return False
+    surname_only = re.compile(r"(?:(?:van|von|der|den|de|del|da|di|le|la|du)\s+)*[^\W\d_][^\s]*(?:[\s-][^\W\d_][^\s]*){0,2}")
+    initials = re.compile(r"(?:[^\W\d_]\.?[\s-]?){1,4}")
+    springer = re.compile(r"(?:(?:van|von|der|den|de|del|da|di|le|la|du)\s+)*[^\W\d_][^\s,]*(?:[\s-][^\W\d_][^\s,]*){0,2}\s+[A-ZÀ-Ý]{1,3}")
+    i = 0
+    while i < len(parts):
+        p = parts[i]
+        if re.fullmatch(r"et\s+al", p) or springer.fullmatch(p):
+            i += 1
+        elif surname_only.fullmatch(p) and i + 1 < len(parts) and re.fullmatch(r"(?:[A-ZÀ-Ý]\.?[\s-]?){1,4}", parts[i + 1] + "."):
+            i += 2                                          # APA: "Ho", "J."
+        else:
+            return False
+    return True
+
+
 def _split_authors_title(body: str) -> tuple[str, str, str]:
     """Return (authors, title, rest)."""
     # IEEE style quoted title
@@ -107,6 +138,33 @@ def _split_authors_title(body: str) -> tuple[str, str, str]:
         if tm:
             return authors, rest[: tm.start() + 1].rstrip("."), rest[tm.end():]
         return authors, rest, ""
+
+    # Springer (sn-jnl) and APA style: the year in brackets right after the authors, then the title:
+    # "Chou G, Bahat Y, Heide F (2023) Diffusion-sdf: ... functions. In: Proceedings of ...",
+    # "Ho, J., & Abbeel, P. (2020). Title. Venue". The authors have no full stop but after an initial or "al".
+    m = _AUTHORS_YEAR_RE.match(body)
+    if m and _author_list(m.group(1)):
+        rest = body[m.end():]
+        tm = _TITLE_END_RE.search(rest)
+        if tm:
+            title = rest[: tm.start() + 1]
+            return m.group(1).strip(" ,"), title[:-1] if title.endswith(".") else title, rest[tm.end():]
+        return m.group(1).strip(" ,"), rest, ""
+
+    # ICML / ICLR style: "Avrahami, O., Fried, O., and Lischinski, D. Blended latent diffusion. arXiv preprint ..."
+    # (each name a surname, a comma and initials; the title starts after the last initials)
+    m = _SURNAME_INITIALS_RE.match(body[:3000])
+    # (not when more names follow: "Liang-Chieh Chen, G. Papandreou, I. Kokkinos", "Hu, E. J.; Shen, Y.")
+    if m and re.match(r"\s*[^\W_\s]", body[m.end():]) and not re.match(r"\s*(?:[^\W\d_]{1,2}\.|[^\W\d_][\w'´-]*,\s|(?:[^\W\d_][\w'´-]*\s){1,3}[^\W\d_][\w'´-]*,\s[^.]*?\band\s)", body[m.end():]):
+        rest = body[m.end():].lstrip()
+        ym = re.match(r"\(?(?:19|20)\d\d[a-z]?\)?[.,:]\s+", rest)
+        if ym:
+            rest = rest[ym.end():]
+        tm = _TITLE_END_RE.search(rest)
+        if tm:
+            title = rest[: tm.start() + 1]
+            return m.group(0).strip(" ,"), title[:-1] if title.endswith(".") else title, rest[tm.end():]
+        return m.group(0).strip(" ,"), rest, ""
 
     # natbib / CVPR style: authors end at the first period after a non-initial token
     pos = 0
@@ -125,7 +183,7 @@ def _split_authors_title(body: str) -> tuple[str, str, str]:
     ym = re.match(r"\(?(?:19|20)\d\d[a-z]?\)?[.,:]\s+", rest)
     if ym:
         rest = rest[ym.end():]
-    tm = re.search(r"(?:(?<=[^\W_]{2})|(?<=[^\W_]\)))[.?!]\s+(?=[A-Z(]|In\b|\d{4}|arXiv|abs/|preprint|pp\.|vol|https?://|www\.)", rest)
+    tm = _TITLE_END_RE.search(rest)
     if tm:
         title = rest[: tm.start() + 1]
         if title.endswith("."):
@@ -146,6 +204,9 @@ def first_author_surname(authors: str) -> str | None:
     toks = [t for t in first.split() if t]
     if not toks:
         return None
+    # Springer: the surname first, then the initials without full stops ("Chou G", "Chen DZ", "van den Oord A")
+    if len(toks) >= 2 and re.fullmatch(r"[A-ZÀ-Ý]{1,3}", toks[-1]) and re.match(r"[^\W\d_]{2}", toks[-2]) and not toks[-2].isupper():
+        return " ".join(toks[:-1]).strip(".,*")
     sur = [toks[-1]]
     i = len(toks) - 2
     while i >= 0 and toks[i].lower() in PARTICLES:
@@ -162,6 +223,19 @@ def _years(text: str) -> list[str]:
     return YEAR_RE.findall(_NOT_YEAR_RE.sub(" ", text or ""))
 
 
+# an arXiv number printed without its dot (Springer's style): "arXiv:151203012", "arXiv preprint arXiv:231113384"
+_ARXIV_NODOT_RE = re.compile(r"arxiv\W{0,3}(?:preprint\W{1,3}arxiv\W{0,3})?((?:0[7-9]|1\d|2\d)(?:0[1-9]|1[0-2]))(\d{4,5})(?:v\d+)?(?!\d)", re.I)
+
+
+def _arxiv_id(m: re.Match) -> str:
+    if m.re is _ARXIV_NODOT_RE:
+        ym, num = m.group(1), m.group(2)
+        if len(num) == 5 and ym < "1501":         # (five digits only since 2015)
+            return None
+        return f"{ym}.{num}"
+    return re.sub(r"\s", "", m.group(1))
+
+
 def parse_reference(raw: str) -> dict:
     raw = clean(raw)
     label, body = strip_label(raw)
@@ -176,7 +250,7 @@ def parse_reference(raw: str) -> dict:
         title = None
     years = _years(rest) or _years(body) or YEAR_RE.findall(rest or body) or YEAR_RE.findall(body)
     year = int(years[-1]) if years else None
-    am = ARXIV_RE.search(body)
+    am = ARXIV_RE.search(body) or _ARXIV_NODOT_RE.search(body)
     venue = venue_from_text(rest) if rest else None
     if venue is None:
         venue = venue_from_text(body.replace(title or "\0", ""))
@@ -190,5 +264,5 @@ def parse_reference(raw: str) -> dict:
         "first_author": first_author_surname(authors) if authors else None,
         "year": year,
         "venue": venue,
-        "arxiv": re.sub(r"\s", "", am.group(1)) if am else None,
+        "arxiv": _arxiv_id(am) if am else None,
     }

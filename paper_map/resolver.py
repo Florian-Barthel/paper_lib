@@ -414,10 +414,15 @@ def _citing_openalex(arxiv: str | None, title: str | None) -> dict | None:
     return {"source": "OpenAlex", "papers": papers} if papers or wid else None
 
 
+def citing_key(arxiv: str | None, title: str | None) -> str:
+    """Where the papers citing a paper are kept in the cache."""
+    return "citedby:" + (f"arxiv:{arxiv}" if arxiv else "t:" + norm_title(title))
+
+
 def citing_papers(arxiv: str | None, title: str | None, fresh: bool = False, cached_only: bool = False) -> dict:
     """Papers that cite a paper, from Semantic Scholar (or OpenAlex); kept for a few days. cached_only: only an
     earlier lookup (however old), or {"not_cached": True}; nothing is asked online."""
-    ck = "citedby:" + (f"arxiv:{arxiv}" if arxiv else "t:" + norm_title(title))
+    ck = citing_key(arxiv, title)
     hit = CACHE.get_entry(ck)
     if cached_only:
         return {**hit[0], "cached": True} if hit else {"not_cached": True}
@@ -692,17 +697,18 @@ def cached(ref: dict) -> dict | None:
     meta, age = entry
     # Complete lookups are kept forever. A lookup that found nothing is kept too (so the next run
     # is instant) and retried after a day if it found no teaser; one made while a service was
-    # rate limiting us is retried after an hour.
-    retry = 3600.0 if meta.get("unavailable") else DAY
-    if not meta.get("partial") or age < retry or thumb_path(key).exists():
+    # rate limiting us is retried after an hour, teaser or not (it may have missed the paper).
+    if not meta.get("partial") or age < (3600.0 if meta.get("unavailable") else DAY):
+        return meta
+    if thumb_path(key).exists() and not meta.get("unavailable"):
         return meta
     return None
 
 
-def resolve(ref: dict) -> dict:
-    """Return metadata for a parsed reference (cached)."""
+def resolve(ref: dict, fresh: bool = False) -> dict:
+    """Return metadata for a parsed reference (cached; fresh: looked up again)."""
     key = ref_key(ref)
-    hit = cached(ref)
+    hit = None if fresh else cached(ref)
     if hit is not None:
         return hit
     title = ref.get("title")

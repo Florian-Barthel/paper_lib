@@ -22,6 +22,11 @@ paper is a PDF named after its title. The app's own data sits in one hidden-ish 
 key = first 20 hex digits of the PDF's SHA-1. A PDF moved or renamed outside the app is found again by
 its content. Moving and renaming folders in the app moves and renames them on disk.
 
+A cited paper can be saved before you have its PDF (behind a paywall): it waits in the library with what is
+known about it (paper.json: "nopdf", its folder, the reference it was saved from) and no file on disk. Its
+key is made from its reference key. When its PDF comes (attached to it, opened or added in the app, or put
+into the library folder by hand), it becomes an ordinary paper, with everything written on it meanwhile.
+
 Which folder is used is a setting of this computer (settings.json, see resolver.data_dir), not part of the library.
 Every file is written to a temporary name and then renamed, so a sync client never sees half a file.
 """
@@ -29,6 +34,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -568,6 +574,8 @@ def _relocate(force: bool = False) -> None:
     known: set[str] = set()
     for d in base.iterdir():
         m = _read(d / "paper.json", {})
+        if m.get("nopdf"):
+            continue
         for field, sha in (("pdf", d.name), ("supp_file", m.get("supp_sha"))):
             rel = m.get(field)
             if rel and (r / rel).exists():
@@ -604,12 +612,23 @@ def has(key: str) -> bool:
     return (paper_dir(key) / "paper.json").exists() and pdf_path(key) is not None
 
 
+def waits(key: str) -> bool:
+    """A paper saved without its PDF (see the top of this file)."""
+    return bool(info(key).get("nopdf"))
+
+
+def exists(key: str) -> bool:
+    """In the library: with its PDF, or waiting for it."""
+    return has(key) or waits(key)
+
+
 class _Index:
     """Finds the saved paper that a reference is: by its reference key, arXiv ID, title, or a title
     that differs only slightly (most words shared and nearly the same text)."""
 
     def __init__(self, papers: list[dict]):
         self.by_arxiv, self.by_ref, self.by_title, self.words = {}, {}, {}, []
+        self.inv: dict[str, list[int]] = {}        # word -> the entries of self.words that have it
         for p in papers:
             i = info(p["key"])
             if i.get("arxiv"):
@@ -621,6 +640,9 @@ class _Index:
                 if nt:
                     self.by_title[nt] = p["key"]
                     self.words.append((p["key"], t, _words(t)))
+        for n, (_, _, lw) in enumerate(self.words):
+            for w in lw:
+                self.inv.setdefault(w, []).append(n)
 
     def find(self, ref_key: str | None, arxiv: str | None, titles) -> str | None:
         if arxiv and _bare(arxiv) in self.by_arxiv:
@@ -636,8 +658,16 @@ class _Index:
             w = _words(t)
             if len(w) < 3:
                 continue
-            for k, title, lw in self.words:
-                if len(w & lw) / max(1, len(w | lw)) >= 0.6 and resolver.title_sim(t, title) >= 0.9:
+            # only titles that share enough words can be one (most words shared: at least 60 % of this one's)
+            shared: dict[int, int] = {}
+            for x in w:
+                for n in self.inv.get(x, ()):
+                    shared[n] = shared.get(n, 0) + 1
+            for n, c in sorted(shared.items()):            # (in the order of the papers, as before)
+                if c < 0.6 * len(w):
+                    continue
+                k, title, lw = self.words[n]
+                if c / max(1, len(w | lw)) >= 0.6 and resolver.title_sim(t, title) >= 0.9:
                     return k
         return None
 
@@ -695,7 +725,7 @@ def match(ref_key: str | None = None, arxiv: str | None = None, titles=()) -> st
     if not _index_memo or time.time() - _index_memo[0] > INDEX_TTL:
         _index_memo = (time.time(), _Index(listing()["papers"]))
     k = _index_memo[1].find(ref_key, arxiv, titles)
-    return k if k and has(k) else None
+    return k if k and exists(k) else None
 
 
 def update(key: str, **fields) -> None:
@@ -1064,6 +1094,10 @@ def _repoint(old: str, new: str) -> None:
             if rel.startswith(old + "/"):
                 m[field] = new + rel[len(old):]
                 changed = True
+        f = m.get("folder") or ""
+        if m.get("nopdf") and (f == old or f.startswith(old + "/")):
+            m["folder"] = new + f[len(old):]
+            changed = True
         if changed:
             _write(d / "paper.json", m)
 
@@ -1090,8 +1124,12 @@ def move(key: str, fid: str) -> None:
     """Move a paper (and its supplement) into a folder ("" = the library folder itself)."""
     with _lock:
         where = _folder_dir(fid)
-        where.mkdir(parents=True, exist_ok=True)
         d = info(key)
+        if d.get("nopdf"):                      # no file: the folder is kept in paper.json
+            d["folder"] = _rel(where) if fid else ""
+            _save_info(key, d)
+            return
+        where.mkdir(parents=True, exist_ok=True)
         for field in ("pdf", "supp_file"):
             p = pdf_path(key) if field == "pdf" else supp_path(key)
             if p is None or p.parent == where:
@@ -1181,6 +1219,7 @@ def fill_meta(key: str, data: bytes | None = None, title: str | None = None, kno
             d.update(authors=found["authors"], venue=found["venue"], year=found["year"],
                      review_copy=found["review_copy"], arxiv=found["arxiv"], meta_v=META_V)
             _save_info(key, d)
+        claim_waiting(key, (d.get("title"),), found["arxiv"])
     except Exception:
         import traceback
         traceback.print_exc()
@@ -1245,15 +1284,16 @@ def _entry(r: Path, d: Path, i: dict | None) -> dict | None:
     """One paper of the listing, or None when its PDF is not in the library folder."""
     i = i or {}
     rel = i.get("pdf")
-    if not rel or not (r / rel).exists():
+    nopdf = bool(i.get("nopdf"))
+    if not nopdf and (not rel or not (r / rel).exists()):
         return None
     n = [x for x in _read(d / "notes.json", []) if isinstance(x, dict) and (x.get("text") or "").strip()]
     g = general(d.name)
     rv = _read(d / "review.json", {}).get("fields", {})
-    folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
+    folder = (i.get("folder") or "") if nopdf else rel.rsplit("/", 1)[0] if "/" in rel else ""
     return {
         "key": d.name, "title": i.get("title") or d.name, "file": i.get("file"), "source": i.get("source"),
-        "path": rel, "folder": folder, "added": i.get("added"), "opened": i.get("opened"),
+        "path": None if nopdf else rel, "folder": folder, "nopdf": nopdf, "doi": i.get("doi"), "added": i.get("added"), "opened": i.get("opened"),
         "modified": i.get("modified"), "pages": i.get("pages"),
         "teaser": (d / "teaser.jpg").exists(), "teaser_own": i.get("teaser_own"), "notes": len(n), "general": len(g),
         "supp": i.get("supp") if i.get("supp_file") and (r / i["supp_file"]).exists() else None,
@@ -1266,6 +1306,14 @@ def _entry(r: Path, d: Path, i: dict | None) -> dict | None:
     }
 
 
+def card(key: str) -> dict | None:
+    """One paper as the listing has it (the card shown when it was just added), or None."""
+    d = paper_dir(key)
+    if not d.is_dir():
+        return None
+    return _entry(root(), d, info(key))
+
+
 def listing() -> dict:
     papers = []
     known: dict[str, dict] = {}            # each paper's paper.json, read once
@@ -1273,19 +1321,21 @@ def listing() -> dict:
     base = r / DATA / "papers"
     if base.exists():
         dirs, infos = _paper_infos(base)
-        if any(i is not None and not (r / (i.get("pdf") or "-")).exists() for i in infos):
+        if any(i is not None and not i.get("nopdf") and not (r / (i.get("pdf") or "-")).exists() for i in infos):
             _relocate()
             dirs, infos = _paper_infos(base)
         known = {d.name: i or {} for d, i in zip(dirs, infos)}
         papers = [p for p in _parallel(lambda a: _entry(r, *a), zip(dirs, infos)) if p]
     # papers saved before venue and authors were kept (or whose lookup is still running): in the background
     global _filler
-    missing = [p["key"] for p in papers if not p["meta"] and not str(p["title"]).lower().endswith(".pdf")]
+    missing = [p["key"] for p in papers if not p["meta"] and not p["nopdf"] and not str(p["title"]).lower().endswith(".pdf")]
     preprints = [p["key"] for p in papers if p["meta"] and p["venue"] in (None, "arXiv")
                  and time.time() - (known.get(p["key"], {}).get("note_checked") or 0) > resolver.NOTE_RECHECK]
     if (missing or preprints) and not (_filler and _filler.is_alive()):
         _filler = threading.Thread(target=_fill_missing, args=(missing, preprints), daemon=True)
         _filler.start()
+    if any(p["nopdf"] for p in papers):
+        scan_for_waiting()
     return {"root": str(root()), "folders": folders(papers), "papers": papers, "pending": bool(missing),
             "stacks": stack_names(), "colors": folder_colours(), "venues": bool(prefs().get("show_venues", False)),
             "appearance": prefs().get("appearance") or {},
@@ -1309,9 +1359,13 @@ def save_map_layout(folders: dict, stamp: float = 0) -> None:
         if not isinstance(fid, str) or not isinstance(r, dict):
             raise ValueError("Not a layout.")
         try:
-            # places and sizes are in quarter cells
-            quarter = lambda v: (lambda h: int(h) if h == int(h) else h)(round(float(v) * 4) / 4)
-            out[fid[:500]] = {k: quarter(r[k]) for k in ("x", "y", "w", "h")} | {"z": int(r.get("z") or 0)}
+            # places and sizes in cells: sideways on quarters, up and down on a step that follows the cards'
+            # shape (as many px as a quarter of a cell's width), so kept as they are
+            exact = lambda v: (lambda h: int(h) if h == int(h) else h)(float(v))
+            vals = {k: exact(r[k]) for k in ("x", "y", "w", "h")}
+            if not all(math.isfinite(v) for v in vals.values()):
+                raise ValueError("Not a layout.")
+            out[fid[:500]] = vals | {"z": int(r.get("z") or 0)}
         except (KeyError, TypeError, ValueError):
             raise ValueError("Not a layout.")
     with _lock:
@@ -1460,7 +1514,7 @@ def unstack(sid: str) -> None:
 # For the library's map view: which saved papers cite which, and how often. Each paper keeps the list of
 # its references with the number of in-text citations ("Cited 3x in this paper") in cites.json.
 
-CITES_V = 1
+CITES_V = 2             # 2: references in Springer, APA and ICML style read right (lists of older versions are read again)
 
 
 def save_cites(key: str, references: list[dict], citations: list[dict]) -> None:
@@ -1477,7 +1531,7 @@ def save_cites(key: str, references: list[dict], citations: list[dict]) -> None:
 
 
 _cites_thread: threading.Thread | None = None
-_graph_memo: tuple | None = None      # (signature, time, edges): the links only change with the papers
+_graph_memo: tuple | None = None      # (signature, time, edges, outside): the links only change with the papers
 GRAPH_TTL = 600                       # or when cited papers get looked up: worked out again after this
 
 
@@ -1486,7 +1540,7 @@ def _index_missing(keys: list[str]) -> None:
     from .pdfparse import parse_pdf
     for k in keys:
         try:
-            if (paper_dir(k) / "cites.json").exists():
+            if (_read(paper_dir(k) / "cites.json", None) or {}).get("v", 1) >= CITES_V:
                 continue
             data = pdf(k)
             if not data:
@@ -1519,8 +1573,9 @@ def graph() -> dict:
             m = None
         sig.append((p["key"], p["title"], m))
     sig = tuple(sig)
-    if _graph_memo and _graph_memo[0] == sig and time.time() - _graph_memo[1] < GRAPH_TTL:
-        return {"papers": papers, "edges": _graph_memo[2], "pending": 0}
+    reading = bool(_cites_thread and _cites_thread.is_alive())     # (lists being read: worked out again each minute)
+    if _graph_memo and time.time() - _graph_memo[1] < (GRAPH_TTL if _graph_memo[0] == sig else 60 if reading else -1):
+        return {"papers": papers, "edges": _graph_memo[2], "outside": _graph_memo[3], "pending": 0}
     index = _Index(papers)
 
     cites = {p["key"]: _read(paper_dir(p["key"]) / "cites.json", None) for p in papers}
@@ -1531,6 +1586,7 @@ def graph() -> dict:
         return index.find(ref["key"], ref.get("arxiv") or meta.get("arxiv"), (meta.get("title"), ref.get("title")))
 
     edges: dict[tuple[str, str], dict] = {}
+    outside: dict[str, dict] = {}          # cited papers that are not saved: by arXiv ID or title
     missing = []
     for p in papers:
         c = cites[p["key"]]
@@ -1540,7 +1596,20 @@ def graph() -> dict:
         seen = set()
         for ref in c.get("refs", []):
             t = find(ref)
-            if not t or t == p["key"] or t in seen:
+            if not t:
+                meta = metas.get("meta:" + ref["key"]) or {}
+                title = meta.get("title") or ref.get("title")
+                ax = ref.get("arxiv") or meta.get("arxiv")
+                k = "a:" + _bare(ax) if ax else "t:" + resolver.norm_title(title)
+                if k in ("a:", "t:") or not title:
+                    continue
+                o = outside.setdefault(k, {"title": title, "arxiv": ax, "year": meta.get("year"), "venue": meta.get("venue"),
+                                           "authors": (meta.get("authors") or [])[:4], "citers": [], "ref": ref["key"],
+                                           "doi": meta.get("doi"), "pdf_urls": (meta.get("pdf_urls") or [])[:3]})
+                if p["key"] not in o["citers"]:
+                    o["citers"].append(p["key"])
+                continue
+            if t == p["key"] or t in seen:
                 continue
             seen.add(t)
             a, b = sorted((p["key"], t))
@@ -1548,13 +1617,136 @@ def graph() -> dict:
             n = ref.get("n") or 0
             e["w"] += max(n, 0.5)            # listed in the bibliography only: a weak link
             e["cites"].append({"from": p["key"], "to": t, "n": n})
-    if missing and not (_cites_thread and _cites_thread.is_alive()):
-        _cites_thread = threading.Thread(target=_index_missing, args=(missing,), daemon=True)
+    # lists read by an older version: used until they are read again (after the missing ones, in the background)
+    stale = [k for k, c in cites.items() if c and not c.get("failed") and c.get("v", 1) < CITES_V]
+    if (missing or stale) and not (_cites_thread and _cites_thread.is_alive()):
+        _cites_thread = threading.Thread(target=_index_missing, args=(missing + stale,), daemon=True)
         _cites_thread.start()
     out = list(edges.values())
-    if not missing:
-        _graph_memo = (sig, time.time(), out)
-    return {"papers": papers, "edges": out, "pending": len(missing)}
+    # all of them, the most cited first (keyed by ref, for their teasers and abstracts)
+    top = sorted(outside.values(), key=lambda o: (-len(o["citers"]), o["title"]))
+    _graph_memo = (sig, time.time(), out, top)      # (the signature changes once the missing ones are read)
+    return {"papers": papers, "edges": out, "outside": top, "pending": len(missing)}
+
+
+def lab() -> dict:
+    """For the test views (static/lab*.js): the citations between the saved papers and the papers they
+    cite most that are not saved (graph()), and every saved paper's abstract (as far as it was read)."""
+    g = graph()
+    base = root() / DATA / "papers"
+    dirs, infos = _paper_infos(base) if base.exists() else ([], [])
+    keys = {p["key"] for p in g["papers"]}
+    abstracts = {d.name: (i or {}).get("abstract") or "" for d, i in zip(dirs, infos) if d.name in keys}
+    cites = [[c["from"], c["to"], c["n"]] for e in g["edges"] for c in e["cites"]]   # (who cites whom, how often in the text)
+    outside = [o for o in g["outside"] if len(o["citers"]) >= 2][:150]
+    return {"cites": cites, "outside": outside, "pending": g["pending"], "abstracts": abstracts}
+
+
+# ---------------------------------------------------------------------------- new papers around the library
+# (test view Explore): papers that are not saved, but that the saved ones cite (from their reference lists), or
+# that cite the saved ones (looked up online, Semantic Scholar or OpenAlex, one saved paper at a time; kept for days)
+
+_look = {"thread": None, "done": 0, "todo": 0, "error": None, "stop": False}
+_discover_memo: dict = {}
+
+
+def _identity(p: dict) -> tuple[str | None, str]:
+    i = info(p["key"])
+    return i.get("arxiv"), i.get("title") or p["title"]
+
+
+def _look_up_citing(todo: list[tuple[str, str | None, str]]) -> None:
+    _look.update(done=0, todo=len(todo), error=None, stop=False)
+    for _key, arxiv, title in todo:
+        if _look["stop"]:
+            break
+        res = resolver.citing_papers(arxiv, title)
+        if res.get("error"):
+            _look["error"] = res["error"]
+            for _ in range(60):                     # (the services are busy: a minute's pause, then on)
+                if _look["stop"]:
+                    break
+                time.sleep(1)
+        else:
+            _look["error"] = None
+        _look["done"] += 1
+
+
+def look_up_citing(on: bool) -> None:
+    """Start (or go on with) looking up the saved papers whose citing papers are not known yet; or stop."""
+    if not on:
+        _look["stop"] = True
+        return
+    if _look["thread"] and _look["thread"].is_alive():
+        return
+    papers = listing()["papers"]
+    ids = [(p["key"], *_identity(p)) for p in sorted(papers, key=lambda p: -(p.get("added") or 0))]
+    known = resolver.CACHE.get_many(resolver.citing_key(a, t) for _, a, t in ids)
+    todo = [x for x in ids if resolver.citing_key(x[1], x[2]) not in known]
+    if todo:
+        _look["thread"] = threading.Thread(target=_look_up_citing, args=(todo,), daemon=True)
+        _look["thread"].start()
+
+
+def discover(limit: int = 1500) -> dict:
+    """The papers around the library that are not in it: "cited" (cited by saved papers) and "citing" (citing
+    them, as far as looked up), each with the saved papers it is linked to ("links"), the most linked first."""
+    papers = listing()["papers"]
+    sig = tuple((p["key"], p["title"]) for p in papers)
+    ids = {p["key"]: _identity(p) for p in papers}
+    keys = {k: resolver.citing_key(a, t) for k, (a, t) in ids.items()}
+    known = resolver.CACHE.get_many(keys.values())
+    looked = tuple(sorted(k for k, ck in keys.items() if ck in known))
+    memo = _discover_memo
+    if memo.get("sig") == sig and memo.get("looked") == looked and time.time() - memo.get("t", 0) < GRAPH_TTL:
+        res = memo["res"]
+    else:
+        if memo.get("sig") != sig:
+            memo.clear()
+            memo["sig"], memo["index"], memo["in"] = sig, _Index(papers), {}
+        index, inlib = memo["index"], memo["in"]
+
+        def saved(arxiv: str | None, title: str | None) -> bool:
+            k = (arxiv or "", title or "")
+            if k not in inlib:
+                inlib[k] = bool(index.find(None, arxiv, (title,)))
+            return inlib[k]
+
+        # citing: all the looked-up lists, together
+        agg: dict[str, dict] = {}
+        for k in looked:
+            for c in known[keys[k]].get("papers") or []:
+                t = c.get("title")
+                if not t:
+                    continue
+                ak = "a:" + _bare(c["arxiv"]) if c.get("arxiv") else "t:" + resolver.norm_title(t)
+                e = agg.get(ak)
+                if e is None:
+                    e = agg[ak] = {"title": t, "authors": c.get("authors") or [], "more_authors": c.get("more_authors"),
+                                   "year": c.get("year"), "venue": c.get("venue"), "arxiv": c.get("arxiv"),
+                                   "citations": c.get("citations"), "url": c.get("url"), "date": c.get("date"), "links": []}
+                if k not in e["links"]:
+                    e["links"].append(k)
+        citing = sorted(agg.values(), key=lambda e: (-len(e["links"]), -(e.get("year") or 0), -(e.get("citations") or 0)))
+        citing = [e for e in citing if not saved(e["arxiv"], e["title"])][:limit]
+        # cited: from the reference lists (graph), with what is known of them
+        cited = []
+        for o in graph()["outside"][:limit]:
+            e = {k: o.get(k) for k in ("title", "authors", "year", "venue", "arxiv", "doi", "pdf_urls")} | {"links": o["citers"]}
+            if resolver.thumb_path(o["ref"]).exists():
+                e["thumb"] = f"/thumbs/{resolver.thumb_path(o['ref']).name}"
+            ab = resolver.CACHE.get("abs:" + o["ref"])
+            if ab and ab.get("text"):
+                e["abstract"] = ab["text"]
+            cited.append(e)
+        for e in citing:
+            if e.get("arxiv") and resolver.thumb_path(resolver.ref_key({"arxiv": e["arxiv"]})).exists():
+                e["thumb"] = f"/thumbs/{resolver.ref_key({'arxiv': e['arxiv']})}.jpg"
+        res = {"cited": cited, "citing": citing}
+        memo.update(looked=looked, res=res, t=time.time())
+    running = bool(_look["thread"] and _look["thread"].is_alive())
+    return {**res, "looked_up": len(looked), "total": len(papers), "running": running,
+            "done": _look["done"] if running else 0, "todo": _look["todo"] if running else 0, "error": _look["error"] if running else None}
 
 
 # ---------------------------------------------------------------------------- cited papers' cache
@@ -1615,3 +1807,194 @@ def load_cache(key: str) -> int:
             except OSError:
                 pass
     return n
+
+
+# ---------------------------------------------------------------------------- papers waiting for their PDF
+# (see the top of this file)
+
+def waiting_key(ref_key: str) -> str:
+    return hashlib.sha1(f"nopdf:{ref_key}".encode()).hexdigest()[:20]
+
+
+def add_waiting(ref_key: str, title: str, source: str | None = None, folder: str = "", known: dict | None = None,
+                ref: dict | None = None, doi: str | None = None, arxiv: str | None = None,
+                abstract: str | None = None, thumb: Path | None = None) -> tuple[str, bool]:
+    """Save a cited paper without its PDF. Returns its key and whether it was new."""
+    key = waiting_key(ref_key)
+    with _lock:
+        if exists(key):
+            return key, False
+        where = _folder_dir(folder)                      # (checks the folder)
+        known = known or {}
+        d = {"key": key, "nopdf": True, "title": title, "folder": _rel(where) if folder else "", "source": source,
+             "ref_key": ref_key, "ref": ref or {}, "doi": doi, "arxiv": arxiv, "known": known,
+             "authors": known.get("authors") or [], "venue": known.get("venue"), "year": known.get("year"),
+             "meta_v": META_V, "added": time.time(), "opened": time.time()}
+        if abstract:
+            d["abstract"] = abstract
+        _save_info(key, d)
+        if thumb and thumb.exists():                     # the cited paper's teaser, as on its card
+            try:
+                _write_bytes(paper_dir(key) / "teaser.jpg", thumb.read_bytes())
+            except OSError:
+                pass
+    return key, True
+
+
+def waiting() -> list[dict]:
+    """The papers waiting for their PDF (their paper.json)."""
+    base = root() / DATA / "papers"
+    if not base.exists():
+        return []
+    dirs, infos = _paper_infos(base)
+    return [dict(i, key=d.name) for d, i in zip(dirs, infos) if i and i.get("nopdf")]
+
+
+def attach_pdf(wkey: str, data: bytes, name: str | None = None, file: Path | None = None) -> str:
+    """A waiting paper's PDF has come: it becomes an ordinary paper (key = the PDF's), in the folder it
+    waited in, with its notes, reading list and stack. file: the PDF is in the library folder already
+    (put there by hand). If the PDF is in the library already, the two become one. Returns the key."""
+    real = _sha(data)
+    with _lock:
+        w = info(wkey)
+        if not w.get("nopdf"):
+            raise ValueError("That paper has its PDF already.")
+        folder = w.get("folder") or ""
+        if has(real):
+            _merge_waiting(wkey, real, w)
+            return real
+        if paper_dir(real).exists():                    # data of a paper removed earlier: kept aside
+            os.replace(paper_dir(real), paper_dir(real).with_name(f".{real}-{int(time.time())}"))
+        os.replace(paper_dir(wkey), paper_dir(real))
+        try:
+            where = _folder_dir(folder)
+        except ValueError:
+            where = root()
+        where.mkdir(parents=True, exist_ok=True)
+        base = safe_name(w.get("title") or (Path(name).stem if name else "paper"))
+        to = _unique(where / f"{base}.pdf", own=file)
+        if file is not None:
+            if file != to:
+                shutil.move(str(file), str(to))
+        else:
+            _write_bytes(to, data)
+        d = info(real)
+        for k in ("nopdf", "folder", "meta_v", "abstract", "pdf_checked"):
+            d.pop(k, None)
+        d.update(key=real, pdf=_rel(to), named=base, file=d.get("file") or name or to.name, pdf_added=time.time())
+        _save_info(real, d)
+        if not d.get("teaser_own"):                     # Figure 1 of the PDF, not the cited paper's thumbnail
+            (paper_dir(real) / "teaser.jpg").unlink(missing_ok=True)
+    threading.Thread(target=_make_teaser, args=(real, data), daemon=True).start()
+    threading.Thread(target=fill_meta, args=(real, data, d.get("title")), daemon=True).start()
+    return real
+
+
+def _merge_waiting(wkey: str, real: str, w: dict) -> None:
+    """The waiting paper is a paper in the library already: what was written on it goes over (lock held)."""
+    r = info(real)
+    if w.get("folder") and not (r.get("pdf") or "").count("/"):     # it waited in a folder; the paper is in none
+        move(real, w["folder"])
+        r = info(real)
+    extra = [b for b in general(wkey) if b not in general(real)]
+    if extra:
+        _write(paper_dir(real) / "general.json", {"bullets": general(real) + extra})
+    for k in ("reading", "stack", "ref_key"):
+        if w.get(k) and not r.get(k):
+            r[k] = w[k]
+    _save_info(real, r)
+    remove(wkey)
+
+
+def claim_waiting(key: str, titles=(), arxiv: str | None = None) -> str | None:
+    """A paper just added or opened (with its PDF): if a waiting paper is the same paper (by arXiv ID or
+    title), they become one. Returns the waiting paper's key, if any."""
+    waits = waiting()
+    if not waits or not has(key):
+        return None
+    ix = _Index([])
+    for w in waits:
+        if w.get("arxiv"):
+            ix.by_arxiv[_bare(w["arxiv"])] = w["key"]
+        nt = resolver.norm_title(w.get("title"))
+        if nt:
+            ix.by_title[nt] = w["key"]
+            ix.words.append((w["key"], w.get("title"), _words(w.get("title"))))
+    wkey = ix.find(None, arxiv, [t for t in titles if t])
+    if not wkey:
+        return None
+    data = pdf(key)
+    if not data:
+        return None
+    try:
+        attach_pdf(wkey, data)
+    except (ValueError, OSError):
+        return None
+    _invalidate_index()
+    return wkey
+
+
+_scan_at = 0.0
+_scanned: set[str] = set()              # PDFs looked at already (path, size, date)
+_scanner: threading.Thread | None = None
+
+
+def scan_for_waiting(wait: bool = False) -> None:
+    """PDFs put into the library folder by hand (Finder, Explorer) that are a waiting paper's: found by its
+    title (or DOI) on their first page. In the background, at most every 20 seconds."""
+    global _scan_at, _scanner
+    if time.time() - _scan_at < 20 or (_scanner and _scanner.is_alive()):
+        return
+    _scan_at = time.time()
+    _scanner = threading.Thread(target=_scan, daemon=True)
+    _scanner.start()
+    if wait:
+        _scanner.join(60)
+
+
+def _scan() -> None:
+    import pymupdf
+    try:
+        waits = [(w["key"], resolver.norm_title(w.get("title")), (w.get("doi") or "").lower()) for w in waiting()]
+        waits = [w for w in waits if len(w[1]) >= 12 or w[2]]
+        if not waits:
+            return
+        r = root()
+        known: set[str] = set()
+        for d in (r / DATA / "papers").iterdir():
+            m = _read(d / "paper.json", {})
+            known.update(x for x in (m.get("pdf"), m.get("supp_file")) if x)
+        for p in r.rglob("*.pdf"):
+            rel = p.relative_to(r).as_posix()
+            if rel.startswith(DATA + "/") or rel in known:
+                continue
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            sig = f"{rel}|{st.st_size}|{int(st.st_mtime)}"
+            if sig in _scanned:
+                continue
+            _scanned.add(sig)
+            try:
+                with pymupdf.open(p) as doc:
+                    text = doc[0].get_text() if len(doc) else ""
+            except Exception:
+                continue
+            # the title is at the top of the first page (further down, a reference list could name it)
+            flat, low = " " + resolver.norm_title(text[:1000]) + " ", text.lower()
+            for wkey, nt, doi in waits:
+                if (nt and f" {nt} " in flat) or (doi and doi in low):
+                    try:
+                        attach_pdf(wkey, p.read_bytes(), p.name, file=p)
+                        print(f"[paper-lib] {rel} is the PDF of a waiting paper", flush=True)
+                    except (ValueError, OSError):
+                        import traceback
+                        traceback.print_exc()
+                    waits = [w for w in waits if w[0] != wkey]
+                    break
+            if not waits:
+                break
+    except OSError:
+        import traceback
+        traceback.print_exc()

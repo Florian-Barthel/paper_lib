@@ -212,9 +212,9 @@ function renderFileList() {
   for (const p of list) {
     const snip = searching && serverHits?.snippets[p.key];
     const au = authorLine(p.authors);
-    rows.push(`<div class="fl-row fl-paper${FL.sel === "paper:" + p.key ? " sel" : ""}${LIB.previewKey === p.key ? " previewed" : ""}" draggable="true" data-key="${esc(p.key)}" title="Click for the preview, double click to open">
+    rows.push(`<div class="fl-row fl-paper${p.nopdf ? " nopdf" : ""}${FL.sel === "paper:" + p.key ? " sel" : ""}${LIB.previewKey === p.key ? " previewed" : ""}" draggable="true" data-key="${esc(p.key)}" title="Click for the preview, double click to open">
       <div class="fl-ico">${p.teaser ? `<img src="${teaserUrl(p)}" alt="" loading="lazy" draggable="false">` : `<span class="fl-noimg">PDF</span>`}</div>
-      <div class="fl-name"><span class="fl-t" title="${esc(p.title)}">${flMark(p.title, terms)}</span>${snip ? `<span class="fl-snip">${flMark(snip, terms)}</span>` : ""}</div>
+      <div class="fl-name">${p.nopdf ? `<span class="lib-nopdf" title="No PDF yet">No PDF</span>` : ""}<span class="fl-t" title="${esc(p.title)}">${flMark(p.title, terms)}</span>${snip ? `<span class="fl-snip">${flMark(snip, terms)}</span>` : ""}</div>
       <div class="fl-venue">${venueTag(p)}</div>
       <div class="fl-date" title="${p.arxiv ? "Date of the arXiv preprint" : "Year"}">${esc(flDate(p))}</div>
       <div class="fl-auth" title="${esc((p.authors || []).join(", "))}">${flMark(au, terms)}</div>

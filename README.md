@@ -99,9 +99,17 @@ builds and their tests have passed, it is published with the downloads.
   **Copy all** copies the whole review. Other conferences' forms go in `REVIEW_FORMS` in `paper_map/static/review.js`.
 - **Read this paper** in a card's side panel opens that cited paper the same way; **← Back** returns.
 
-**All notes** (top left) lists the notes of every paper on one page: those on text with the quoted lines, those on a
+**Notes** (top left) lists the notes of every paper on one page: those on text with the quoted lines, those on a
 box with an image of the figure or formula, and the paper notes. Search them, or show one kind only; a click opens the
 paper at the note.
+
+**Ideas** (top left) holds notes of your own, not on a paper, written like a Notion page: at the start of a line `#`,
+`##` or `###` and a space make a heading, `-` a bullet point, `1.` a numbered list, `[]` a to-do, `>` a quote and
+` ``` ` code; `---` and Enter draw a line; `**bold**`, `*italic*` and `` `code` `` change as you type. Tab and
+Shift+Tab move a list item in and out, and ⌘Z / ⌘⇧Z undo and redo. **Notes & papers** shows your notes and papers at
+the side: drag a box note in as its image (resize it at its corner; a click opens the paper at the box), a note on text
+as a quote, or a paper as a link to it. Each idea is a Markdown file in `.paper-map/ideas` in the library folder, so
+ideas sync with it.
 
 **Library** (top left) shows the saved papers with their Figure 1. The top bar holds the count, the library folder
 and the controls: **List / Map / Connections**, **Large / Small**, **Appearance** (Map only: a panel at the side with
