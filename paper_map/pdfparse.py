@@ -355,8 +355,24 @@ def _title_shown(title: str, lines: list[Line]) -> bool:
     return not words or sum(w in text for w in words) >= 0.6 * len(words)
 
 
+def _plain_math(title: str) -> str:
+    """A title from the PDF's properties with its formulas in plain characters: "$\\pi^3$" -> "π^3"."""
+    def greek(m: re.Match) -> str:
+        name = m[1]
+        try:
+            return unicodedata.lookup(f"GREEK {'CAPITAL' if name[0].isupper() else 'SMALL'} LETTER {name.upper().replace('LAMBDA', 'LAMDA')}")
+        except KeyError:
+            return m[0]
+    def formula(m: re.Match) -> str:
+        if not re.search(r"[\\^_]", m[1]):                # (dollars)
+            return m[0]
+        t = re.sub(r"\\[A-Za-z]+\s*(?=\{)", "", m[1])     # \mathcal{X}
+        return re.sub(r"\\([A-Za-z]+)\s*", greek, t).replace("{", "").replace("}", "")
+    return re.sub(r"\$([^$]+)\$", formula, title)
+
+
 def _paper_title(doc: pymupdf.Document, lines: list[Line]) -> str:
-    t = ((doc.metadata or {}).get("title") or "").strip()
+    t = _plain_math(((doc.metadata or {}).get("title") or "").strip())
     if len(t) <= 12 or t.lower().endswith((".dvi", ".pdf", ".tex")):
         t = ""
     first = [ln for ln in lines if ln.page == 0 and ln.rect.y1 < doc[0].rect.height * 0.45
@@ -365,9 +381,15 @@ def _paper_title(doc: pymupdf.Document, lines: list[Line]) -> str:
         return t
     if not first:
         return "Untitled paper"
-    big = max(ln.size for ln in first)
-    parts = [ln.text for ln in first if ln.size >= big - 0.3]
-    title = clean(" ".join(parts))[:250]
+    title = ""
+    for big in sorted({ln.size for ln in first}, reverse=True):
+        title = clean(" ".join(ln.text for ln in first if big - 0.3 <= ln.size <= big))[:250]
+        # (larger than the title: the first letter of the text, set over two lines, or a number in a figure)
+        if len(re.findall(r"[^\W\d_]", title)) >= 3:
+            break
+    else:
+        big = max(ln.size for ln in first)
+        title = clean(" ".join(ln.text for ln in first if ln.size >= big - 0.3))[:250]
     return (_thesis_title(doc, lines) or title) if _INSTITUTION_RE.search(title) else title
 
 
