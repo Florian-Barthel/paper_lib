@@ -96,7 +96,7 @@ function flMatcher() {
 // the search text changed (or its answer came): the list or the map shows it
 function flRefresh() {
   if (LIB.view === "list") renderFileList();
-  else if (LIB.view === "map") mapApplySearch();
+  else if (isCanvasView()) mapApplySearch();
 }
 
 async function flSearch() {
@@ -110,7 +110,7 @@ async function flSearch() {
     flRefresh();
     // abstracts not read yet are being read: ask again in a moment
     if (d.pending && FL.tries++ < 80) {
-      FL.pollTimer = setTimeout(() => { if (FL.q.trim() === q && (LIB.view === "list" || LIB.view === "map") && LIB.page === "library") flSearch(); }, 3000);
+      FL.pollTimer = setTimeout(() => { if (FL.q.trim() === q && (LIB.view === "list" || isCanvasView()) && LIB.page === "library") flSearch(); }, 3000);
     }
   } catch { /* offline: what was found by the titles stays */ }
 }
@@ -451,8 +451,8 @@ function setupFileList() {
   // the keyboard: arrows, Enter, Backspace, F2, and Ctrl+F (⌘F on a Mac) for the search
   document.addEventListener("keydown", (e) => {
     const find = modKey(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f";
-    // on the Map: its search box
-    if (LIB.view === "map" && LIB.page === "library" && find && $("#map-q")) {
+    // on the Map and the Mindmap: their search box
+    if (isCanvasView() && LIB.page === "library" && find && $("#map-q")) {
       e.preventDefault(); $("#map-q").focus(); $("#map-q").select(); return;
     }
     if (!inList(e) || e.altKey) return;

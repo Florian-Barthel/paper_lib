@@ -5,7 +5,7 @@
 const LIB = {
   data: null, page: null,
   // how the papers are shown: a grid or the Map (kept in the browser); the cards have one size
-  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return ["list", "explore", "overview"].includes(v) ? v : "map"; } catch { return "map"; } })(),
+  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return ["list", "mindmap", "explore", "overview"].includes(v) ? v : "map"; } catch { return "map"; } })(),
   size: "s",
   // the conference tags on the cards (CVPR'24): shown or not. Kept in the library (so another computer
   // has it too), off until switched on; taken from the library when it is first read
@@ -41,11 +41,11 @@ const libByDate = (a, b) => (b.year || 0) - (a.year || 0) || (b.arxiv || "").loc
 
 const APPEAR_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
 
-// the Appearance button (appearance.js): only on the Map; on while its panel is open
+// the Appearance button (appearance.js): only on the Map and the Mindmap; on while its panel is open
 function paintAppearButton() {
   const b = $("#lib-appearance");
   if (!b) return;
-  b.hidden = LIB.view !== "map";
+  b.hidden = !isCanvasView();
   const on = $("#panel").classList.contains("open") && $("#panel").classList.contains("appearance");
   b.classList.toggle("on", on);
   b.setAttribute("aria-expanded", String(on));
@@ -103,8 +103,8 @@ function authorLine(list) {
   return list.length > 5 ? list.slice(0, 4).join(", ") + " et al." : list.join(", ");
 }
 
-// the view drawn on a plane you can pan and zoom
-function isCanvasView() { return LIB.view === "map"; }
+// the views drawn on a plane you can pan and zoom
+function isCanvasView() { return LIB.view === "map" || LIB.view === "mindmap"; }
 
 function applyLibView() {
   const box = $("#lib-body");
@@ -119,6 +119,7 @@ function applyLibView() {
   $("#lib-view").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === LIB.view));
   if (typeof paintReadingFilter === "function") paintReadingFilter();
   paintAppearButton();
+  if (appearShown() && APPEAR.of !== LIB.view) closePanel();     // (the settings of the view left)
   paintEdit();
   paintCompact();
   paintGroupsButton();
@@ -279,8 +280,10 @@ function paintLibrary() {
     return;
   }
   paintReadingFilter();
-  renderFolderMap();
+  drawCanvas();
 }
+// the Map or the Mindmap, whichever is chosen
+function drawCanvas() { if (LIB.view === "mindmap") renderMind(); else if (LIB.view === "map") renderFolderMap(); }
 
 // PDFs dropped on the library page are added to it without opening them (the server reads their
 // title and Figure 1 in the background, so the list is refreshed again a few seconds later)
@@ -729,7 +732,7 @@ function setupLibrary() {
     if (e.key === "Escape" && LIB.page && state.paper && $("#empty").hidden && !e.target.matches("input, textarea, select")) goPage(null);
   });
 
-  $("#lib-new-folder").onclick = () => { if (LIB.view === "map") fmapNewFolder(); else flNewFolder(); };   // the Map: in the middle of the view; the list: in the folder that is open
+  $("#lib-new-folder").onclick = () => { if (isCanvasView()) fmapNewFolder(); else flNewFolder(); };   // the Map: in the middle of the view; the list: in the folder that is open
 
   const body = $("#lib-body");
   // supplementary material: chosen with the button in a paper's preview
@@ -921,7 +924,7 @@ function paintGroupsButton() {
 function applyHiddenGroups() {
   saveHidden();
   paintGroupsButton();
-  if (LIB.view === "map" && LIB.data) { renderFolderMap(); mapFit(); }      // packed anew, all of it in view
+  if (isCanvasView() && LIB.data) { drawCanvas(); mapFit(); }      // packed anew, all of it in view
   paintGroupsMenu();
 }
 

@@ -642,11 +642,7 @@ function renderFolderMap() {
     const hidden = placed.length - shown.length;
     box.innerHTML = `<div class="map-stage fmap">
       <div class="map-world">${html}</div>
-      <label class="map-search" title="Search the whole library: title, authors, conference and abstract (${MOD}F). Cards that do not match are hidden.">
-        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input id="map-q" type="search" placeholder="Search title, authors, abstract…" autocomplete="off" spellcheck="false" value="${esc(FL.q)}">
-        <span id="map-q-n"></span>
-      </label>
+      ${mapSearchHtml()}
       <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hidden ? ` (${hidden} hidden)` : ""} · drag to pan, wheel to zoom${LIB.edit ? ` · drag a folder by its top bar to move it, by its bottom-right corner to resize it · ${MOD}Z undoes` : ` · Edit (or hold ${IS_MAC ? "⌘" : "Ctrl"}): move, resize or delete folders`} · drag the selected paper onto a folder (or a paper in it) to move it there, or hold it still over another paper to stack them</div>
       <div class="map-zoom"><button data-z="in" title="Zoom in">+</button><button data-z="fit" title="Show all">⤢</button><button data-z="out" title="Zoom out">−</button><button data-z="pack" title="Arrange all folders anew, packed as tightly as possible">↻</button></div>
     </div>`;
@@ -706,6 +702,13 @@ function fmapMorph(a, b) {
   ac.forEach((c, i) => fmapMorph(c, bc[i]));
 }
 
+// the search box of the Map and the Mindmap
+const mapSearchHtml = () => `<label class="map-search" title="Search the whole library: title, authors, conference and abstract (${MOD}F). Cards that do not match are hidden.">
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="map-q" type="search" placeholder="Search title, authors, abstract…" autocomplete="off" spellcheck="false" value="${esc(FL.q)}">
+        <span id="map-q-n"></span>
+      </label>`;
+
 // the search: the cards that do not match are hidden (a stack is shown when any of its papers matches), a
 // folder with none left is faded
 function mapApplySearch() {
@@ -722,6 +725,7 @@ function mapApplySearch() {
     if (hit) found++;
   });
   stage.querySelectorAll(".fmap-folder").forEach((f) => f.classList.toggle("nohit", on && !f.querySelector(".map-card:not(.nomatch)")));
+  if (stage.classList.contains("mind")) mindApplySearch(stage);
   const n = $("#map-q-n");
   if (n) {
     const pending = on && FL.hits && FL.hits.q === FL.q.trim() ? FL.hits.pending : 0;
@@ -776,12 +780,13 @@ async function fmapNewFolder(parent = "") {
   let id;
   try { ({ id } = await folderCall("/api/library-folders", "POST", { name: "New folder", ...(parent ? { parent } : {}) })); } catch (e) { toast(e.message, 4000); return; }
   const stage = $("#lib-body .map-stage");
-  if (!parent && stage && MAP.view && FMAP.P) {
+  if (!parent && LIB.view === "map" && stage && MAP.view && FMAP.P) {
     const k = MAP.view.k;
     const wx = (stage.clientWidth / 2 - MAP.view.x) / k, wy = (stage.clientHeight / 2 - MAP.view.y) / k;
     FMAP.spawn = { [id]: { x: Math.round(wx / FMAP.P.w) - 1, y: Math.round(wy / FMAP.P.h) - 1 } };
   }
   await renderLibrary();
+  if (LIB.view === "mindmap") mindShowFolder(id);
   // undone: the folder deleted again (by then empty again: what was put in it later is undone first)
   const remember = (final) => fmapRemember("making the folder", layout, () => folderCall(folderUrl(final), "DELETE"));
   if (!fmapRename(id, remember)) remember(id);
@@ -812,7 +817,8 @@ function fmapRename(id, made = null) {
     }
     if (made) made(now);
     else if (now !== id) fmapRemember("renaming the folder", layout, () => folderCall(folderUrl(now), "PATCH", { name: was }));
-    renderLibrary();
+    await renderLibrary();
+    if (now !== id && LIB.view === "mindmap") mindShowFolder(now, true);      // (its place follows its name)
   };
   inp.addEventListener("keydown", (e) => {
     e.stopPropagation();
@@ -826,13 +832,13 @@ function fmapRename(id, made = null) {
 function fmapSetupFolders(box) {
   document.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
-    if (LIB.page !== "library" || LIB.view !== "map" || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+    if (LIB.page !== "library" || !isCanvasView() || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
     e.preventDefault();
     fmapUndo();
   });
   box.addEventListener("click", (e) => {
     const b = e.target.closest?.(".fmap-act");
-    if (!b || LIB.view !== "map") return;
+    if (!b || !isCanvasView()) return;
     const id = b.closest(".fmap-folder").dataset.folder;
     if (b.dataset.act === "rename") fmapRename(id);
     else if (b.dataset.act === "sub") fmapNewFolder(id);
@@ -841,7 +847,7 @@ function fmapSetupFolders(box) {
   // (the map holds the pointer while it is pressed, so the double click comes from the map itself: what
   // was clicked is what is under the pointer)
   box.addEventListener("dblclick", (e) => {
-    const head = LIB.view === "map" && document.elementFromPoint(e.clientX, e.clientY)?.closest(".fmap-head");
+    const head = isCanvasView() && document.elementFromPoint(e.clientX, e.clientY)?.closest(".fmap-head");
     if (head) fmapRename(head.closest(".fmap-folder").dataset.folder);
   });
 }
@@ -1053,7 +1059,7 @@ async function fmapCarryEnd(d) {
   // library is not read again for it (reading it takes a second or more). Undone if the move fails.
   const was = { folder: p.folder, path: p.path };
   const redraw = () => {
-    if (LIB.view === "map") renderFolderMap();
+    drawCanvas();
     if (LIB.previewKey === key) previewLibraryPaper(key);                   // its folder in the side panel
   };
   p.folder = to;

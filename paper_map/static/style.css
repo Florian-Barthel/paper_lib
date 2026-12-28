@@ -1179,6 +1179,26 @@ body.page-library #lib-bar { display: flex; }
 .map-card.tile.no-img .tile-img { display: none; }
 .map-card.tile.no-img .lib-title { flex: 1; height: auto !important; white-space: normal; flex-wrap: wrap; align-content: center; text-align: center; }
 
+/* Mindmap: the folders as boxes, sub-folders around their folder (libmind.js) */
+.mind-lines { position: absolute; left: 0; top: 0; overflow: visible; }
+.mind-lines path { fill: none; stroke: color-mix(in srgb, var(--g-ink, var(--ink-3)) 45%, var(--g-line, var(--ink-3))); stroke-width: max(4px, calc(1.6px / var(--k, 1))); stroke-linecap: round; }
+.mind-lines path.nohit { opacity: .3; }
+.fmap-folder.mind-box { border-radius: 22px; }
+.fmap-folder.mind-box::before { border-width: max(3px, calc(1.2px / var(--k, 1))); }
+.mind-box > .fmap-head { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0; text-align: center; overflow: visible; color: var(--g-ink, var(--ink-2)); }
+.mind-box .fmap-name { line-height: 1.14; overflow: visible; white-space: nowrap; }
+.mind-box .fmap-rename { width: 100%; max-width: 8em; text-align: center; }
+.mind-n { font-size: .34em; line-height: 1.5; opacity: .8; font-weight: 600; }
+.fmap .map-card.mind-card { display: flex; align-items: stretch; gap: 10px; padding: 4px; border-color: var(--g-line, var(--rim)); }
+.fmap .map-card.mind-card .map-teaser, .mind-card .map-teaser { flex: none; height: 100%; aspect-ratio: auto; margin: 0; background: var(--plate); }
+.mind-card .map-teaser img { object-fit: var(--teaser-fit, contain); }
+.mind-title {
+  flex: 1; min-width: 0; align-self: center; margin: 0 6px 0 0; max-height: 100%; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.29; font-weight: 600; color: var(--ink); overflow-wrap: break-word;
+}
+.fmap .map-card.mind-card.stack, .fmap .map-card.mind-card.stack:hover { box-shadow: 2px 2px 0 -1px var(--panel), 2px 2px 0 0 var(--edge), 4px 4px 0 -1px var(--panel), 4px 4px 0 0 var(--edge); }
+.fmap .map-card.mind-card.stack:hover { outline: 2px solid var(--accent); }
+
 /* the year in front of a title only when no conference tag (which has the year) is shown */
 #lib-body:not(.no-venues) .lib-title .venue + .card-year { display: none; }
 
@@ -1465,7 +1485,11 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
   body.page-library #btn-to-paper:not([hidden]) ~ #lib-bar { flex: 1 0 auto; }
 }
 /* narrow: the buttons that have an icon show only that (their tooltips say what they do) */
-@media (max-width: 1350px) { #lib-bar > .btn > svg + span { display: none; } }
+@media (max-width: 1430px) { #lib-bar > .btn > svg + span { display: none; } }
+@media (max-width: 1200px) {
+  body.page-library :is(#btn-library, #btn-allnotes, #btn-ideas) span, body.page-library #lib-count { display: none; }
+}
+@media (max-width: 1000px) { body.page-library #topbar { gap: 10px; } #lib-bar { gap: 6px; } #lib-view .lab-sep { display: none; } }
 @media (max-width: 1400px) { body.reading:not(.page-open) #btn-box span { display: none; } }
 /* the reader's bar gives way in steps, so that its last buttons stay in the window: first the words beside the
    bookmark and the box, then those of Library, Notes and Ideas; earlier with "Add to library" or "Back" in it */

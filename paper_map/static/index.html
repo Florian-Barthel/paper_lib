@@ -26,14 +26,15 @@
     <!-- the library's own controls, shown in the top bar while the library is open -->
     <div id="lib-bar">
       <span id="lib-count"></span>
-      <div class="seg" id="lib-view" title="Show the papers as a list, a grid or on a map">
+      <div class="seg" id="lib-view" title="Show the papers as a list, on a map or as a mindmap">
         <button data-v="list" title="The library like a file browser: one folder at a time, a row for each paper, with search and sorting">List</button>
         <button data-v="map" title="All papers on a map you can pan and zoom, each folder a box of its papers">Map</button>
+        <button data-v="mindmap" title="A mindmap: your library in the middle, your folders around it, every paper joined to its folder">Mindmap</button>
         <span class="lab-sep" title="Views being tried out">Test</span>
         <button data-v="explore" title="Test view: new papers that cite your papers, or that your papers cite, and are not in your library">Explore</button>
         <button data-v="overview" title="Test view: the whole library on one page">Overview</button>
       </div>
-      <button id="lib-appearance" class="btn" hidden aria-haspopup="dialog" title="Appearance: cards or tiles, their size and spacing, titles, teasers, folders"></button>
+      <button id="lib-appearance" class="btn" hidden aria-haspopup="dialog" title="Appearance: how the papers look here (size, shape, spacing, teasers, …)"></button>
       <button id="lib-edit" class="btn" hidden></button>
       <button id="lib-compact" class="btn" hidden></button>
       <button id="lib-groups" class="btn" aria-haspopup="dialog"></button>
@@ -325,6 +326,7 @@
   <script src="/static/library.js"></script>
   <script src="/static/libfolders.js"></script>
   <script src="/static/libmap.js"></script>
+  <script src="/static/libmind.js"></script>
   <script src="/static/liblist.js"></script>
   <script src="/static/appearance.js"></script>
   <script src="/static/citedby.js"></script>

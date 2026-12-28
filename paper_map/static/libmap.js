@@ -1,4 +1,4 @@
-// The Map's stage: pan (drag), zoom (wheel, pinch, the buttons), and what a drag on it does (move or resize
+// The Map's stage (and the Mindmap's, libmind.js): pan (drag), zoom (wheel, pinch, the buttons), and what a drag on it does (move or resize
 // a folder, carry a paper, or pan). What is drawn on it is in libfolders.js.
 
 const MAP = {
@@ -37,16 +37,18 @@ function mapApplyView() {
 function mapFit() {
   const stage = $("#lib-body .map-stage");
   if (!stage) return;
-  if (LIB.view !== "map" || !FMAP.bounds) return;
-  const { x0, y0, x1, y1 } = FMAP.bounds, pad = 40;
+  const bounds = LIB.view === "mindmap" ? MIND.bounds : LIB.view === "map" ? FMAP.bounds : null;
+  if (!bounds) return;
+  const { x0, y0, x1, y1 } = bounds, pad = 40;
   const W = stage.clientWidth, H = stage.clientHeight;
   const k = Math.min(1.2, W / (x1 - x0 + 2 * pad), H / (y1 - y0 + 2 * pad));
+  MAP.least = Math.min(0.08, k);                  // (a large map can be zoomed out to all of it)
   MAP.view = MAP.views[LIB.view] = { k, x: W / 2 - k * (x0 + x1) / 2, y: H / 2 - k * (y0 + y1) / 2 };
   mapApplyView();
 }
 
 function mapZoomAt(factor, cx, cy) {
-  const v = MAP.view, k = Math.min(3, Math.max(0.08, v.k * factor));
+  const v = MAP.view, k = Math.min(3, Math.max(MAP.least || 0.08, v.k * factor));
   v.x = cx - (cx - v.x) * k / v.k; v.y = cy - (cy - v.y) * k / v.k; v.k = k;
   mapApplyView();
 }
@@ -82,8 +84,8 @@ function setupMap() {
       return;
     }
     // the cards stay where they are: dragging from a card pans the map, like dragging the background.
-    // On the Map, the paper shown in the side panel is carried instead (to drop it on a folder).
-    const carry = LIB.view === "map" && card && card.dataset.key === LIB.previewKey && $("#panel").classList.contains("open");
+    // The paper shown in the side panel is carried instead (to drop it on a folder).
+    const carry = card && card.dataset.key === LIB.previewKey && $("#panel").classList.contains("open");
     drag = { card, carry, x: e.clientX, y: e.clientY, moved: false, start: { x: MAP.view.x, y: MAP.view.y } };
     stage.setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -157,7 +159,7 @@ function setupMap() {
     const z = e.target.closest?.(".map-zoom button");
     if (!z) return;
     const stage = box.querySelector(".map-stage");
-    if (z.dataset.z === "pack") { fmapPackAnew(); return; }      // Map: all folders arranged anew
+    if (z.dataset.z === "pack") { if (LIB.view === "mindmap") mindAnew(); else fmapPackAnew(); return; }      // all folders arranged anew
     if (z.dataset.z === "fit") mapFit();
     else mapZoomAt(z.dataset.z === "in" ? 1.3 : 1 / 1.3, stage.clientWidth / 2, stage.clientHeight / 2);
   });

@@ -124,7 +124,7 @@ as a quote, or a paper as a link to it. Each idea is a Markdown file in `.paper-
 ideas sync with it.
 
 **Library** (top left) shows the saved papers with their Figure 1. The top bar holds the count, the library folder
-and the controls: **List / Map / Connections**, **Large / Small**, **Appearance** (Map only: a panel at the side with
+and the controls: **List / Map / Mindmap / Connections**, **Large / Small**, **Appearance** (Map only: a panel at the side with
 Cards or Tiles, the conference tags and the year on the cards, the title's size and lines, the card size and the space
 between cards, the teasers' shape (1:1 to 3:1) and whether they show whole or fill their area, rounded corners and
 shadows, the lines and margin of Tiles, and the padding inside folders, the space around them and the size of their
@@ -165,6 +165,15 @@ preview and shows where it is.
   other card pans the map. **Organize** trims every folder to what is in it (its height first, then its width) and closes the gaps between folders; the rest of the map stays as it is, and ⌘Z undoes it. **Tiles** (in Appearance) shows each folder's papers as one grid of cells instead of cards: the cells
   fill the folder, parted by thin lines, each one the teaser image (shown whole, as large as it fits) above a centred
   caption: the year as two digits (unless the conference tag is shown), then the title, as large as the cell allows. The folders keep the same places either way.
+- **Mindmap**: every folder is a colored box: its name in the middle, its papers around the name, from the newest (top
+  left) to the oldest (bottom right). Sub-folders are boxes of their own, in a lighter shade of their folder's color:
+  they stand all around it, at equal angles, each joined to it by a line. Papers are flat cards (1 : 5):
+  the teaser, and beside it the title (up to its colon), as large as fits on two lines; longer ones are cut off.
+  **Appearance** changes the largest title size, the cards' shape, width and spacing, the columns of papers in a box,
+  and the space between the groups.
+  Pan, zoom, search, **Visible groups** and moving the selected paper to another folder work as on the Map; a
+  double-click on a folder's name renames it. The boxes keep their places among each other when papers are added or
+  moved; **↻** arranges them anew to fill a 16:9 screen (each time another way).
 - **Connections**: one card per paper, a line when one cites the other; papers that cite each other gather in clusters.
   Drag to pan, wheel to zoom, hover a card to highlight its links.
 
