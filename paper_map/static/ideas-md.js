@@ -33,7 +33,7 @@ function ideaFigure(src, caption, key, ptitle, page, w, note) {
   return `<figure class="idea-embed" contenteditable="false" data-src="${esc(src)}" data-key="${esc(key || "")}"${note ? ` data-note="${esc(note)}"` : ""} data-ptitle="${esc(ptitle || "")}" data-page="${esc(String(page || ""))}"${w ? ` data-w="${w}" style="width:${w}px"` : ""}>
     <button class="idea-embed-x" title="Remove" tabindex="-1">×</button>
     <span class="idea-embed-size" title="Drag to resize (double-click: the size it came in)"></span>
-    <img src="${esc(src)}" alt="" draggable="false" onerror="this.classList.add('gone')">
+    <img src="${esc(themedSrc(src))}" alt="" draggable="false" onerror="this.classList.add('gone')">
     <figcaption>${caption ? `<span class="idea-cap">${esc(caption)}</span>` : ""}${key ? `<span class="idea-src">— ${ideaChip(ptitle || "paper", key, note)}${page ? `, p. ${esc(String(page))}` : ""}</span>` : ""}</figcaption></figure>`;
 }
 

@@ -1,6 +1,7 @@
 # Paper Lib
 
-**TL;DR:** a paper reader and library for visual people.
+**TL;DR:** a paper reader and library for visual people. See it on the
+[website](https://florian-barthel.github.io/paper_lib/).
 
 Clicking on a reference no longer jumps to the bibliography on the final page: it opens a preview of the paper with
 its teaser and abstract.
@@ -88,6 +89,10 @@ builds and their tests have passed, it is published with the downloads.
 
 The **start page** (the house in the top bar) leads to your library, notes and ideas, and lists the papers you visited
 last; a click opens one again. The list is kept in the library folder, so it is the same on all your computers.
+
+**Dark mode**: the moon in the top bar turns the whole app dark, the PDFs too: white text on black, while the images in
+them keep their colours (figures drawn as lines and shapes turn dark with the page). The PDF files stay as they are. The
+sun switches back.
 
 **Reader / Notes / Review** in the top bar switches views.
 

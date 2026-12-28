@@ -250,7 +250,7 @@ function paintIdeaPanel() {
       const page = n.rects[0][0];
       const src = n.box ? `/api/library/${p.key}/region?p=${page}&${noteRegionQuery(n)}` : "";
       html.push(`<div class="ip-note${n.box ? " box" : ""}" draggable="true" data-drag="${n.box ? "box" : "text"}" data-key="${esc(p.key)}" data-n="${esc(n.id)}" title="Drag into the idea">
-        ${n.box ? `<img src="${esc(src)}" alt="" loading="lazy" draggable="false">` : `<div class="ip-quote">${esc(n.quote || "")}</div>`}
+        ${n.box ? `<img src="${esc(themedSrc(src))}" alt="" loading="lazy" draggable="false">` : `<div class="ip-quote">${esc(n.quote || "")}</div>`}
         ${n.text ? `<div class="ip-text">${esc(n.text)}</div>` : ""}</div>`);
     }
     if (general.length) {

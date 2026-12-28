@@ -7,6 +7,7 @@
   <link rel="icon" href="/static/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/lab.css">
+  <script src="/static/theme.js"></script>
 </head>
 <body>
   <header id="topbar">
@@ -66,6 +67,9 @@
       <label class="check reader-only" title="Show your notes in the margins (select text to add one)"><input type="checkbox" id="opt-notes" checked> Notes</label>
     </div>
     <div id="global-actions">
+      <button id="btn-theme" class="btn icon" title="Dark mode" aria-label="Dark mode">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path class="t-moon" d="M20 14.2A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.200 10.200z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="t-sun" d="M12 7.600a4.400 4.400 0 1 0 0 8.800 4.400 4.400 0 0 0 0-8.800z M12 2.600v2 M12 19.400v2 M2.600 12h2 M19.400 12h2 M5.350 5.350l1.400 1.400 M17.250 17.250l1.400 1.400 M5.350 18.650l1.400-1.400 M17.250 6.750l1.400-1.400" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round"/></svg>
+      </button>
       <button id="btn-settings" class="btn icon" title="Settings" aria-label="Settings">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.4 4.6.1-1.1-.1-1.1 2-1.6-2-3.4-2.4.9a8 8 0 0 0-1.9-1.1L15.8 3h-3.9l-.4 2.6a8 8 0 0 0-1.9 1.1l-2.4-.9-2 3.4 2 1.6-.1 1.1.1 1.1-2 1.6 2 3.4 2.4-.9c.6.5 1.2.8 1.9 1.1l.4 2.6h3.9l.4-2.6a8 8 0 0 0 1.9-1.1l2.4.9 2-3.4z" fill="currentColor" opacity=".85"/></svg>
       </button>
@@ -313,6 +317,7 @@
   <div id="note-palette" hidden></div>
   <div id="tooltip" hidden></div>
   <script src="/static/uistate.js"></script>
+  <script>THEME.ready();</script>
   <script src="/static/general.js"></script>
   <script src="/static/paperlinks.js"></script>
   <script src="/static/reader.js"></script>

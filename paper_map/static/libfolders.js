@@ -629,7 +629,7 @@ function renderFolderMap() {
   FMAP.bounds = { x0: Math.min(...rs.map((q) => q.x)) * P.w, y0: Math.min(...rs.map((q) => q.y)) * P.h, x1: Math.max(...rs.map((q) => q.x + q.w)) * P.w, y1: Math.max(...rs.map((q) => q.y + q.h)) * P.h };
 
   const colors = groupColors(folders.map((f) => f.id));
-  const tint = (id) => { const c = colors[id]; return c ? `--g-bg:${c[0]};--g-line:${c[1]};--g-ink:${c[2]};` : ""; };
+  const tint = (id) => groupVars(colors[id]);
   const parts = [...shown].sort((a, b) => (L[a.id].z || 0) - (L[b.id].z || 0))
     .map((n) => [n.id, fmapFolderHtml(n, L[n.id].x, L[n.id].y, 0, 0, tint(n.id), card)]);
   const under = fmapUnderHtml(shown, tint), html = parts.map((x) => x[1]).join("") + under;

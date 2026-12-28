@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper Lib: a paper reader and library for visual people</title>
+<meta name="description" content="Click a citation to see the paper behind it, open it and keep it in a library you can see. Free and open source, for Windows, macOS and Ubuntu.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Paper Lib">
+<meta property="og:description" content="Click the number, see the paper. A free, open source paper reader and library.">
+<meta property="og:url" content="https://florian-barthel.github.io/paper_lib/">
+<meta property="og:image" content="https://florian-barthel.github.io/paper_lib/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="#top"><img src="img/icon.png" alt="" width="26" height="26">Paper Lib</a>
+  <nav aria-label="Sections">
+    <a href="#library">Library</a>
+    <a href="#files">Your drive</a>
+    <a href="#monitor">Reading</a>
+    <a href="#dark">Dark mode</a>
+    <a href="#notes">Notes</a>
+  </nav>
+  <a class="btn small" href="#download">Download</a>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <h1>Click the number. See&nbsp;the&nbsp;paper.</h1>
+  <p class="lead">No more scrolling to the bibliography. Paper Lib shows the figure and abstract behind every citation, opens the paper on the spot and keeps it in your library.</p>
+  <p class="actions">
+    <a class="btn" href="#download">Download</a>
+    <a class="btn quiet" href="https://github.com/Florian-Barthel/paper_lib">View on GitHub</a>
+  </p>
+  <div class="film">
+    <video id="film" autoplay muted loop playsinline poster="img/citation.webp" width="1920" height="1094"
+           aria-label="Screen recording: a click on citation 7 in a paper opens a side panel with the cited paper's figure and abstract. A second click opens that paper. There, a box is drawn around the figure of the generator and a note written on it, the paper is added to the library, and Back returns to the first paper.">
+      <source media="(max-width: 800px)" src="img/citation-phone.mp4" type="video/mp4">
+      <source src="img/citation.mp4" type="video/mp4">
+    </video>
+    <button type="button" id="film-toggle" aria-label="Pause the recording"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="i-pause" d="M6 4h3v12H6zM11 4h3v12h-3z"/><path class="i-play" d="M6.5 3.8v12.4L16.2 10z"/></svg></button>
+  </div>
+  <ul class="facts">
+    <li><h3>See what it is</h3><p>One click on a number, even in a long row of them, shows the paper&rsquo;s figure, title and abstract.</p></li>
+    <li><h3>Open it right away</h3><p>Read the cited paper in the same window, with its own citations. <b>Back</b> takes you to where you were.</p></li>
+    <li><h3>Keep it</h3><p>Draw a box around a figure to note what matters, and add the paper to your library. A green border marks what you already have.</p></li>
+  </ul>
+</section>
+
+<section id="library" class="gray">
+  <div class="head">
+    <h2>One look. Every paper.</h2>
+    <p class="lead">You may forget the title, but you remember the figure. In the library, every paper shows its own.</p>
+    <div class="switch" role="group" aria-label="Library view">
+      <button type="button" data-view="map" aria-pressed="true">Map</button>
+      <button type="button" data-view="list" aria-pressed="false">List</button>
+    </div>
+  </div>
+  <div class="swipe"><img id="view" class="shot wide" loading="lazy" src="img/map.webp" srcset="img/map-s.webp 1200w, img/map.webp 2400w" sizes="(max-width: 1400px) 94vw, 1320px" width="2400" height="1500"
+       alt="The library as a map: hundreds of papers, each shown by its teaser figure, in coloured folders"></div>
+  <ul class="facts">
+    <li><h3>Add papers in seconds</h3><p>Drop a PDF, or paste an arXiv link. Paste a text full of links to add them all.</p></li>
+    <li><h3>Details filled in</h3><p>Title, authors, conference, abstract and teaser figure are found for you, on arXiv, Semantic Scholar and similar services.</p></li>
+    <li><h3>Links at hand</h3><p>Project page, code and data named in a paper are listed beside it.</p></li>
+  </ul>
+</section>
+
+<section id="files">
+  <div class="head">
+    <h2>Start here. Continue&nbsp;there.</h2>
+    <p class="lead">Papers, notes, ideas, even the layout of your map: everything is stored in one folder in your own drive. Open that folder on another computer, and it is all there.</p>
+  </div>
+  <div class="hop" role="img" aria-label="The same library on a laptop and on a desktop computer, with the folder in your drive between them">
+    <div class="laptop"><div><img loading="lazy" src="img/map-s.webp" width="1200" height="750" alt=""></div></div>
+    <i></i>
+    <div class="folder"><svg viewBox="0 0 64 52"><path fill="#2f4cc0" d="M4 10a6 6 0 0 1 6-6h14.500a6 6 0 0 1 4.300 1.800L33 10h21a6 6 0 0 1 6 6v8H4z"/><path fill="#5574ea" d="M4 20a5 5 0 0 1 5-5h46a5 5 0 0 1 5 5v22a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z"/></svg><b>Your drive</b></div>
+    <i></i>
+    <div class="desktop"><div><img loading="lazy" src="img/map-s.webp" width="1200" height="750" alt=""></div></div>
+  </div>
+  <div class="split">
+    <div>
+      <h3>In the drive you already use</h3>
+      <p>Your cloud keeps the folder the same on all your computers. No account with us, and no server of ours.</p>
+      <ul class="drives">
+        <li><svg viewBox="0 0 48 32" aria-hidden="true"><path fill="#0f6cbd" d="M18.6 9.4A13 13 0 0 1 41 13.1l-14 8.4z"/><path fill="#1a86d9" d="M10.6 12.2a11.2 11.2 0 0 1 9.9-3.6l13 8.6-9 9.8L3 21.6a9.6 9.6 0 0 1 7.6-9.4z"/><path fill="#36b0f2" d="M40.2 12.9a8.6 8.6 0 0 1 5.2 13.6l-14-8.9a11 11 0 0 1 8.8-4.7z"/><path fill="#5ccbf9" d="M31.4 17.6 45.4 26.500a8.600 8.600 0 0 1-6.900 3.500H11.200a9.600 9.600 0 0 1-8.200-8.400c3-1.500 6-1.600 9-.4z"/></svg>OneDrive</li>
+        <li><svg viewBox="0 0 48 32" aria-hidden="true"><defs><linearGradient id="ic" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fc3fb"/><stop offset="1" stop-color="#1f7cf2"/></linearGradient></defs><path fill="url(#ic)" d="M38.600 13.200A12.400 12.400 0 0 0 15.700 8.600a7.200 7.200 0 0 0-8.600 6.900A8 8 0 0 0 10.200 30.500h27a8.700 8.700 0 0 0 1.400-17.300z"/></svg>iCloud Drive</li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#0061ff" d="m6 1.8-6 3.800 6 3.900 6-3.900zM18 1.800l-6 3.800 6 3.900 6-3.900zM0 13.300l6 3.800 6-3.800-6-3.900zM18 9.400l-6 3.900 6 3.800 6-3.800zM6 18.400l6 3.800 6-3.800-6-3.900z"/></svg>Dropbox</li>
+        <li><svg viewBox="0 0 87.3 78" aria-hidden="true"><path fill="#0066da" d="m6.600 66.850 3.850 6.650c.8 1.400 1.950 2.500 3.300 3.300l13.750-23.800H0c0 1.550.4 3.100 1.200 4.500z"/><path fill="#00ac47" d="M43.650 25 29.900 1.200c-1.350.8-2.500 1.900-3.300 3.300l-25.400 44A9.060 9.060 0 0 0 0 53h27.500z"/><path fill="#ea4335" d="M73.550 76.800c1.350-.8 2.500-1.900 3.300-3.300l1.600-2.750 7.650-13.250c.8-1.400 1.200-2.950 1.200-4.500H59.798l5.852 11.500z"/><path fill="#00832d" d="M43.650 25 57.400 1.200C56.050.4 54.500 0 52.900 0H34.400c-1.600 0-3.150.45-4.500 1.200z"/><path fill="#2684fc" d="M59.800 53H27.500L13.750 76.800c1.350.8 2.900 1.200 4.500 1.200h50.800c1.600 0 3.150-.45 4.500-1.200z"/><path fill="#ffba00" d="m73.400 26.500-12.700-22c-.8-1.400-1.950-2.500-3.300-3.300L43.650 25 59.800 53h27.450c0-1.550-.4-3.100-1.200-4.500z"/></svg>Google Drive</li>
+      </ul>
+    </div>
+    <div>
+      <ul class="tree" aria-label="Example of a library folder">
+        <li class="dir">Paper Library
+          <ul>
+            <li class="dir">Radiance Fields
+              <ul>
+                <li>NeRF - Representing Scenes as Neural Radiance Fields.pdf</li>
+                <li>3D Gaussian Splatting for Real-Time Radiance Field Rendering.pdf</li>
+              </ul>
+            </li>
+            <li class="dir">Transformer
+              <ul><li>Attention Is All You Need.pdf</li></ul>
+            </li>
+            <li class="dir soft">.paper-map <span>notes, ideas, map layout</span></li>
+          </ul>
+        </li>
+      </ul>
+      <div class="under">
+        <h3>Titles, not numbers</h3>
+        <p>Every PDF is named after its paper&rsquo;s title, instead of something like <code>2605.24114v2.pdf</code>. You find it again without the app too.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="monitor" class="gray">
+  <div class="head">
+    <h2>Use your entire monitor.</h2>
+    <p class="lead">Put pages side by side until the screen is full, with nothing else on it. The papers behind the citations are still only a pointer away.</p>
+  </div>
+  <div class="screen"><img loading="lazy" src="img/monitor.webp" srcset="img/monitor-s.webp 1280w, img/monitor.webp 2560w" sizes="(max-width: 1400px) 94vw, 1300px" width="2560" height="1097"
+       alt="Fullscreen on a wide monitor: three pages of a paper side by side, with the card of a cited paper shown below its citation"></div>
+</section>
+
+<section id="dark" class="night">
+  <div class="head">
+    <h2>Dark mode. Even&nbsp;the&nbsp;PDF.</h2>
+    <p class="lead">White text on black, page after page, while the images in a paper keep their colours.</p>
+    <div class="switch" role="group" aria-label="Light or dark">
+      <button type="button" data-mode="light" aria-pressed="false" aria-label="Light" title="Light"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.200"/><path d="M12 2.600v2.200M12 19.200v2.200M2.600 12h2.200M19.200 12h2.200M5.400 5.400l1.500 1.500M17.100 17.100l1.500 1.500M18.600 5.400l-1.500 1.500M6.900 17.100l-1.500 1.500"/></svg></button>
+      <button type="button" data-mode="dark" aria-pressed="true" aria-label="Dark" title="Dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.200 8.200 0 1 1 9.800 4a6.600 6.600 0 0 0 10.200 10.200z"/></svg></button>
+    </div>
+  </div>
+  <div class="swipe"><div class="both wide" role="img" aria-label="The first two pages of the paper CLAY side by side in the app, in dark or light mode. The large figure on the first page has the same colours in both.">
+    <img class="shot in-light" loading="lazy" src="img/pages.webp" srcset="img/pages-s.webp 1200w, img/pages.webp 2400w" sizes="(max-width: 1400px) 94vw, 1320px" width="2400" height="1500" alt="">
+    <img class="shot in-dark" loading="lazy" src="img/pages-dark.webp" srcset="img/pages-dark-s.webp 1200w, img/pages-dark.webp 2400w" sizes="(max-width: 1400px) 94vw, 1320px" width="2400" height="1500" alt="">
+  </div></div>
+</section>
+
+<section id="notes" class="gray">
+  <div class="head">
+    <h2>Notes that keep the figure.</h2>
+    <p class="lead">Take it from the paper, and use it where you write.</p>
+  </div>
+  <div class="pair">
+    <figure>
+      <div class="film">
+        <video class="clip" muted loop playsinline preload="none" poster="img/note-box.webp" src="img/note-box.mp4" width="1440" height="900"
+               aria-label="Screen recording: a box is drawn around the figure of the method in a paper, and a note is written on it. The note moves into the margin beside the figure."></video>
+        <button type="button" aria-label="Pause the recording"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="i-pause" d="M6 4h3v12H6zM11 4h3v12h-3z"/><path class="i-play" d="M6.5 3.8v12.4L16.2 10z"/></svg></button>
+      </div>
+      <figcaption><h3>Draw a box, write a note</h3><p>Around a figure or a formula. For a sentence, just mark the text.</p></figcaption>
+      <p class="same"><svg viewBox="0 0 48 24" aria-hidden="true"><path d="M3 12h41M34 3l10 9-10 9"/></svg>Same figure</p>
+    </figure>
+    <figure>
+      <div class="film">
+        <video class="clip" muted loop playsinline preload="none" poster="img/note-idea.webp" src="img/note-idea.mp4" width="1440" height="900"
+               aria-label="Screen recording: the same figure is dragged from the list of notes into a text with headings, a list and to-dos. It appears there with its note and a link to the paper."></video>
+        <button type="button" aria-label="Pause the recording"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="i-pause" d="M6 4h3v12H6zM11 4h3v12h-3z"/><path class="i-play" d="M6.5 3.8v12.4L16.2 10z"/></svg></button>
+      </div>
+      <figcaption><h3>Drop it into your own text</h3><p>The notes of all your papers are at the side. Drag one in: the figure comes along, with a link back to its paper.</p></figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="download">
+  <div class="head">
+    <h2>Get Paper Lib.</h2>
+    <p class="lead">Free and open source.<span id="version"></span></p>
+  </div>
+  <ul class="get">
+    <li><h3>Windows</h3><p>Installer</p><a class="btn" data-file="windows-setup.exe" href="https://github.com/Florian-Barthel/paper_lib/releases/latest">Download<span class="sr"> for Windows</span></a></li>
+    <li><h3>macOS</h3><p>Apple silicon</p><a class="btn" data-file="mac-arm64.dmg" href="https://github.com/Florian-Barthel/paper_lib/releases/latest">Download<span class="sr"> for macOS</span></a></li>
+    <li><h3>Ubuntu</h3><p>22.04 or later</p><a class="btn" data-file="ubuntu.deb" href="https://github.com/Florian-Barthel/paper_lib/releases/latest">Download<span class="sr"> for Ubuntu</span></a></li>
+  </ul>
+  <p class="hint">The app is not signed, so your system warns you the first time. On Windows, click <em>More info</em>, then <em>Run anyway</em>. On macOS, open <em>System Settings › Privacy &amp; Security</em> and click <em>Open Anyway</em>.</p>
+  <div class="source">
+    <h3>Or run the newest version from the code</h3>
+    <p>You need git and <a href="https://docs.astral.sh/uv/">uv</a>, which installs everything else.</p>
+    <pre tabindex="0"><code>git clone https://github.com/Florian-Barthel/paper_lib.git
+cd paper_lib
+uv run python -m paper_map</code></pre>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p><a href="https://github.com/Florian-Barthel/paper_lib">GitHub</a><a href="https://github.com/Florian-Barthel/paper_lib#using-it">Guide</a><a href="https://github.com/Florian-Barthel/paper_lib/releases">Releases</a><a href="https://github.com/Florian-Barthel/paper_lib/blob/main/LICENSE">License (AGPL-3.0)</a></p>
+  <p>© 2026 Florian Barthel. The screenshots show an example library with example notes. The papers and figures in them belong to their authors.</p>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>

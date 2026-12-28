@@ -203,7 +203,7 @@ function renderFileList() {
     const c = colors[s.f.id];
     const what = [s.folders ? `${s.folders} folder${s.folders === 1 ? "" : "s"}` : "", `${s.papers} paper${s.papers === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
     rows.push(`<div class="fl-row fl-folder${FL.sel === "folder:" + s.f.id ? " sel" : ""}" data-folder="${esc(s.f.id)}" title="${esc(s.f.id)} (double click to open)">
-      <div class="fl-ico" style="${c ? `color:${c[2]}` : ""}">${FL_SVG.folder}</div>
+      <div class="fl-ico" style="${c ? `${groupVars(c)}color:var(--g-ink)` : ""}">${FL_SVG.folder}</div>
       <div class="fl-name"><span class="fl-t">${esc(s.f.name)}</span></div>
       <span class="fl-venue"></span><span class="fl-date"></span><div class="fl-auth muted">${what}</div><span class="fl-added"></span>
       <div class="fl-act"><button class="fl-ren" title="Rename this folder (F2)">✎</button><button class="fl-del" title="Delete this folder (its papers and sub-folders move up one level)">×</button></div>

@@ -42,7 +42,7 @@ LAB_RENDER.overview = function (box, m) {
       .map((f) => [f.name, P.filter((p) => p.folder === f.id || p.folder.startsWith(f.id + "/")).length]).filter((x) => x[1]).sort((x, y) => y[1] - x[1]);
     const terms = (m.folderTerms.get(a.t) || []).join(" · ");
     const big = r.w > 150 && r.h > 80;
-    return `<button class="lab-area" data-f="${esc(a.t)}" style="left:${(r.x / TW) * 100}%;top:${(r.y / TH) * 100}%;width:${(r.w / TW) * 100}%;height:${(r.h / TH) * 100}%;--bg:${c[0]};--line:${c[1]};--ink:${c[2]}"
+    return `<button class="lab-area" data-f="${esc(a.t)}" style="left:${(r.x / TW) * 100}%;top:${(r.y / TH) * 100}%;width:${(r.w / TW) * 100}%;height:${(r.h / TH) * 100}%;${groupVars(c)}"
       title="${esc(labFolderName(a.t))}: ${a.n} papers${terms ? "\n" + esc(terms) : ""}${subsOf.length ? "\n\n" + subsOf.map((s) => `${esc(s[0])}: ${s[1]}`).join("\n") : ""}">
       <b>${esc(labFolderName(a.t))}</b><span class="lab-an">${a.n}</span>
       ${big && terms ? `<span class="lab-aw">${esc(terms)}</span>` : ""}

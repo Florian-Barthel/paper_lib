@@ -25,8 +25,8 @@ HOST = "127.0.0.1"
 PORT = 8766            # the same one every time if it is free: the page's own settings belong to its address
 DATA = resolver.CACHE_DIR
 STATE, INSTANCE, LOCK = DATA / "window.json", DATA / "instance.json", DATA / "instance.lock"
-SPLASH = """<html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#f4f5f8;
-color:#6b7280;font:15px 'Segoe UI',system-ui,sans-serif">Opening your library…</body></html>"""
+SPLASH = """<html><body style="margin:0;height:100vh;display:grid;place-items:center;background:%s;
+color:#7b8290;font:15px 'Segoe UI',system-ui,sans-serif">Opening your library…</body></html>"""
 
 
 def _read(path: Path) -> dict:
@@ -133,8 +133,9 @@ def _run_window(check: bool = False) -> None:
     from . import library
     st = _read(STATE)
     size = [max(700, int(st.get("width") or 1440)), max(500, int(st.get("height") or 920))]
-    window = webview.create_window("Paper Lib", html=SPLASH, width=size[0], height=size[1], min_size=(700, 500),
-                                   maximized=bool(st.get("maximized")), text_select=True, background_color="#f4f5f8")
+    back = "#17181b" if _read(DATA / "ui-state.json").get("paper-map-theme") == "dark" else "#f4f5f8"
+    window = webview.create_window("Paper Lib", html=SPLASH % back, width=size[0], height=size[1], min_size=(700, 500),
+                                   maximized=bool(st.get("maximized")), text_select=True, background_color=back)
     state = {"maximized": bool(st.get("maximized")), "size": size, "closing": False}
     server: list[Server] = []
     first_page = threading.Event()

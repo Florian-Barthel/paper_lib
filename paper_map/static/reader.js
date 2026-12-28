@@ -51,7 +51,8 @@ const NOTE_COLORS = [
 const DEFAULT_COLORS = ["yellow", "green", "red"];
 const noteColor = (id) => NOTE_COLORS.find((c) => c.id === id) || NOTE_COLORS[0];
 const categoryLabel = (id) => READER.categories[id] || noteColor(id).name;
-const noteColorVars = (c) => `--nc-bg:${c.bg};--nc-border:${c.border};--nc-line:${c.line};--nc-ink:${c.ink};` +
+const noteColorVars = (c) => `--nl-bg:${c.bg};--nl-border:${c.border};--nl-line:${c.line};--nl-ink:${c.ink};` +
+  `--nd-bg:${darkShade(c.line, 0.3, 0.05)};--nd-border:${darkShade(c.line, 0.47, 0.08)};--nd-line:${darkShade(c.line, 0.76, 0.13)};--nd-ink:${darkShade(c.line, 0.94, 0.025)};` +
   `--nc-mark:rgba(${c.mark},.32);--nc-mark-weak:rgba(${c.mark},.16);--nc-mark-hot:rgba(${c.mark},.55);--nc-glow:rgba(${c.mark},.45)`;
 
 try {
@@ -902,7 +903,7 @@ const noteRegionQuery = (n) => { const [, x0, y0, x1, y1] = n.rects[0]; return `
 // shown as large as in print or up to 1.5 times that; the space is kept while the image loads
 function noteRegionImg(n, src) {
   const [, x0, y0, x1, y1] = n.rects[0], w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
-  return `<div class="np-shot" style="max-width:${Math.round(w * 1.5)}px;aspect-ratio:${w.toFixed(1)}/${h.toFixed(1)}"><img src="${esc(src)}" alt="Part of page ${n.rects[0][0] + 1}" loading="lazy" draggable="false"
+  return `<div class="np-shot" style="max-width:${Math.round(w * 1.5)}px;aspect-ratio:${w.toFixed(1)}/${h.toFixed(1)}"><img src="${esc(themedSrc(src))}" alt="Part of page ${n.rects[0][0] + 1}" loading="lazy" draggable="false"
     onerror="this.parentElement.classList.add('gone')"></div>`;
 }
 
@@ -1095,7 +1096,30 @@ function suppVersion(n) {
 function pageSrc(n) {
   const b = READER.pageBoxes[n];
   const dpr = Math.min(2, window.devicePixelRatio || 1), sv = suppVersion(n);
-  return `/api/jobs/${state.jobId}/page/${n}?w=${pageImgW(b.w * dpr * READER.zoom)}${sv ? "&s=" + sv : ""}`;
+  return `/api/jobs/${state.jobId}/page/${n}?w=${pageImgW(b.w * dpr * READER.zoom)}${sv ? "&s=" + sv : ""}${THEME.dark ? "&dark=1" : ""}`;
+}
+
+// from light to dark or back: pages near the window keep their image (dimmed when it gets dark) until the
+// server's other one is there; the rest get it when they are scrolled near
+function turnPages() {
+  if (!state.paper || !READER.pageBoxes) return;
+  for (const [, pre] of SHARPEN.loading) { pre.onload = pre.onerror = null; pre.src = ""; }
+  SHARPEN.loading.clear();
+  const H = innerHeight, isDark = (src) => /[?&]dark=1\b/.test(src || "");
+  $("#reader-doc").querySelectorAll(".r-page").forEach((img, n) => {
+    const src = pageSrc(n), r = img.getBoundingClientRect();
+    if (isDark(img.getAttribute("src")) === THEME.dark) { img.classList.remove("turning"); return; }
+    if (!img.naturalWidth || !r.height || r.bottom < -H || r.top > 2 * H) { img.classList.remove("turning"); img.src = src; return; }
+    img.classList.add("turning");
+    const pre = new Image();
+    pre.onload = async () => {
+      try { await pre.decode(); } catch { /* shown all the same */ }
+      if (!img.isConnected || isDark(src) !== THEME.dark || !src.includes(`/jobs/${state.jobId}/`)) return;
+      img.src = src;
+      img.classList.remove("turning");
+    };
+    pre.src = src;
+  });
 }
 const pageImgW = (w) => Math.max(400, Math.min(3200, Math.ceil(w / 200 - 0.02) * 200));     // the server's sizes
 

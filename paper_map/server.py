@@ -25,6 +25,7 @@ from PIL import Image
 from pydantic import BaseModel
 
 from . import __version__, abstracts, history, ideas, library, links, papermeta, resolver, venues
+from .darkpage import darken, image_rects
 from .pdfparse import parse_pdf
 from .html_teaser import teaser_from_html
 from .teaser import extract_teaser, teaser_from_box
@@ -49,22 +50,26 @@ WORKERS = 8
 IDLE_PAUSE = 90.0   # seconds without a poll after which a job's remaining lookups wait
 
 
-def _jpeg(pix, quality: int) -> bytes:
-    """A pixmap (RGB) as a JPEG. With Pillow: several times faster than PyMuPDF's own encoder (which takes most of
+def _jpeg(pix, quality: int, dark: list | None = None, k: float = 1, at: tuple = (0, 0)) -> bytes:
+    """A pixmap (RGB) as a JPEG; with the page's image areas as `dark`, in the dark mode's colours (then k is its
+    pixels per point and `at` the point at its top left corner). With Pillow: several times faster than PyMuPDF's own encoder (which takes most of
     a second for a large page), and other threads can run meanwhile."""
     out = io.BytesIO()
-    Image.frombuffer("RGB", (pix.width, pix.height), pix.samples_mv, "raw", "RGB", pix.stride, 1).save(
-        out, "JPEG", quality=quality, subsampling=0)
+    img = Image.frombuffer("RGB", (pix.width, pix.height), pix.samples_mv, "raw", "RGB", pix.stride, 1)
+    if dark is not None:
+        img = darken(img, dark, k, *at)
+    img.save(out, "JPEG", quality=quality, subsampling=0)
     return out.getvalue()
 
 
-def _region_jpeg(page, rect: list[float]) -> bytes:
+def _region_jpeg(page, rect: list[float], dark: bool = False) -> bytes:
     """A part of a page as an image (rect: x0, y0, x1, y1 in PDF points), sharp enough to read a formula."""
     clip = pymupdf.Rect(rect).normalize() & page.rect
     if clip.is_empty or clip.width < 1 or clip.height < 1:
         raise ValueError("empty region")
     k = min(3.0, 1800 / clip.width, 2400 / clip.height)
-    return _jpeg(page.get_pixmap(matrix=pymupdf.Matrix(k, k), clip=clip, alpha=False), 92)
+    return _jpeg(page.get_pixmap(matrix=pymupdf.Matrix(k, k), clip=clip, alpha=False), 92,
+                 image_rects(page) if dark else None, k, (clip.x0, clip.y0))
 
 
 _URL_RE = re.compile(r"^(?:https?://|www\.)[^\s<>]{4,}", re.I)
@@ -93,7 +98,7 @@ class Job:
         self.pdf: bytes | None = None         # the paper itself, for reader mode
         self._doc = None
         self._doc_lock = threading.Lock()
-        self._pages: dict[tuple[int, int], bytes] = {}
+        self._pages: dict[tuple, bytes] = {}
         self.lines: list[list] = []            # text lines [page, x0, y0, x1, y1, section], reading order
         self.line_numbers: list[list] = []     # review-copy line numbers [page, x0, y0, x1, y1, n]
         self.key: str = ""                     # the PDF's hash: its name in the library
@@ -159,16 +164,18 @@ class Job:
             self.paper.pop("supp", None)
         self.paper_v = self.bump()
 
-    def render_page(self, n: int, width: int) -> bytes:
-        """Page n as a JPEG `width` pixels wide (kept in memory; PyMuPDF documents aren't thread-safe)."""
+    def render_page(self, n: int, width: int, dark: bool = False) -> bytes:
+        """Page n as a JPEG `width` pixels wide, for the dark mode white on black (kept in memory; PyMuPDF
+        documents aren't thread-safe)."""
         with self._doc_lock:
             page = self._page(n)
-            key = (n, width, self.supp_v if n >= len(self._doc) else 0)
+            key = (n, width, self.supp_v if n >= len(self._doc) else 0, dark)
             if key in self._pages:
                 return self._pages[key]
             pix = page.get_pixmap(matrix=pymupdf.Matrix(width / page.rect.width, width / page.rect.width),
                                   alpha=False)
-        img = _jpeg(pix, 88)                               # (the document is free for the next page meanwhile)
+            k, images = width / page.rect.width, image_rects(page) if dark else None
+        img = _jpeg(pix, 88, images, k)                    # (the document is free for the next page meanwhile)
         with self._doc_lock:
             if key[2] in (0, self.supp_v):                 # (not of a supplement replaced meanwhile)
                 self._pages[key] = img
@@ -176,10 +183,10 @@ class Job:
                 self._pages.pop(next(iter(self._pages)))
         return img
 
-    def region(self, n: int, rect: list[float]) -> bytes:
+    def region(self, n: int, rect: list[float], dark: bool = False) -> bytes:
         """A part of page n, for a note on a box."""
         with self._doc_lock:
-            return _region_jpeg(self._page(n), rect)
+            return _region_jpeg(self._page(n), rect, dark)
 
     def teaser(self, n: int, rect: list[float]) -> bytes:
         """A part of page n, as the paper's teaser image."""
@@ -820,24 +827,24 @@ def save_cited(job_id: str, idx: int, folder: str = ""):
 
 
 @app.get("/api/jobs/{job_id}/page/{n}")
-def get_page(job_id: str, n: int, w: int = 1200):
+def get_page(job_id: str, n: int, w: int = 1200, dark: bool = False):
     """A page of the paper as an image, for reader mode."""
     job = JOBS.get(job_id)
     if not job or not job.pdf or not 0 <= n < len(job.paper.get("pages") or []):
         raise HTTPException(404, "Unknown page.")
     w = max(400, min(3200, round(w / 200) * 200))    # a few fixed sizes, so they can be cached
-    return Response(job.render_page(n, w), media_type="image/jpeg",
+    return Response(job.render_page(n, w, dark), media_type="image/jpeg",
                     headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.get("/api/jobs/{job_id}/page/{n}/region")
-def get_page_region(job_id: str, n: int, x0: float, y0: float, x1: float, y1: float):
+def get_page_region(job_id: str, n: int, x0: float, y0: float, x1: float, y1: float, dark: bool = False):
     """A part of a page (a figure or formula with a note on it), for the paper's notes page."""
     job = _job(job_id)
     if not 0 <= n < len(job.paper.get("pages") or []):
         raise HTTPException(404, "Unknown page.")
     try:
-        img = job.region(n, [x0, y0, x1, y1])
+        img = job.region(n, [x0, y0, x1, y1], dark)
     except ValueError:
         raise HTTPException(400, "Empty region.")
     return Response(img, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
@@ -1453,13 +1460,13 @@ _region_lock = threading.Lock()
 
 
 @app.get("/api/library/{key}/region")
-def get_library_region(key: str, p: int, x0: float, y0: float, x1: float, y1: float):
+def get_library_region(key: str, p: int, x0: float, y0: float, x1: float, y1: float, dark: bool = False):
     """A part of a saved paper's page p (pages of the supplementary material count on after the paper's
     last one), without opening the paper."""
     key = _lib_key(key)
     supp = library.supp_path(key)
     st = supp.stat() if supp else None           # another supplement: other pages behind the paper's
-    name = json.dumps([key, p, x0, y0, x1, y1, [st.st_size, int(st.st_mtime)] if st else None])
+    name = json.dumps([key, p, x0, y0, x1, y1, [st.st_size, int(st.st_mtime)] if st else None] + (["dark"] if dark else []))
     f = REGIONS / f"{hashlib.sha1(name.encode()).hexdigest()}.jpg"
     if not f.exists():
         with _region_lock:                       # one at a time: PyMuPDF is not made for threads
@@ -1475,7 +1482,7 @@ def get_library_region(key: str, p: int, x0: float, y0: float, x1: float, y1: fl
                 if doc is None or n >= len(doc):
                     raise HTTPException(404, "No such page.")
                 try:
-                    img = _region_jpeg(doc[n], [x0, y0, x1, y1])
+                    img = _region_jpeg(doc[n], [x0, y0, x1, y1], dark)
                 except ValueError:
                     raise HTTPException(400, "Empty region.")
                 library._write_bytes(f, img)
