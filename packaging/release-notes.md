@@ -1,21 +1,16 @@
 A paper reader and library for visual people: every cited work as a card in the margin, notes, and a library in a
 folder of your own.
 
-**New in 0.3.0**
-- **Ideas**: a page for notes of your own, written like a Notion page (`#` headings, `-` lists, `[]` to-dos, `>`
-  quotes, code, ⌘Z to undo). Drag your notes in from the side: a box note comes as its image (resize it at its
-  corner; a click opens the paper at the box), a note on text as a quote, a paper as a link. Ideas are Markdown
-  files in the library folder, so they sync with it.
-- **Papers without a PDF**: any cited paper can be saved, even behind a paywall. Settings lists them, and each is
-  read in full once you add its PDF.
-- **Explore** (test view): papers that cite your papers, or that your papers cite, and are not in your library yet,
-  with filters and Add to library.
-- A card at the top right when a paper is added, with its teaser and a button to open it.
-- Reference lists in more styles (Springer, APA, ICML) and arXiv numbers are read correctly, so cited papers get the
-  right titles, teasers and abstracts; the boxes on citations like [2, 25, 26] sit on each number.
-- **All notes** is now **Notes**; Library, Notes and Ideas look the same on every page. Boxes on a figure are no
-  longer filled yellow on hover.
-- Map: cards always fill the width of their folder, and folders are spaced equally in both directions.
+**New in 0.4.0**
+- **Dark mode**: the moon in the top bar turns the whole app dark, the PDFs too: white text on black, while the images
+  in them keep their colours. The PDF files stay as they are.
+- **Pages side by side**: 1 to 4 pages next to each other (the buttons beside the zoom, or the keys `1` to `4`), and
+  **fullscreen** with `F`. A cited paper's card then shows below its citation while you hover it.
+- **Start page**: Library, Notes and Ideas, and the papers you visited last, the same on all your computers.
+- **Links in a paper**: project page, code, data and videos are listed beside it.
+- Zooming in gets sharp much sooner, and abstracts are found in many more PDFs.
+- **Explore** keeps its results, so it opens at once, and looks up citing papers in the background.
+- The reader's top bar fits narrow windows, and the card of an added paper no longer covers the side panel.
 
 | Your system | Download |
 |---|---|
