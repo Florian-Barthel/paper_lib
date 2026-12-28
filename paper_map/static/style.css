@@ -1512,7 +1512,11 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
 .nopdf-acts { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; }
 
 /* ------------------------------------------------------------------ a paper just added (added.js) */
-#added-cards { position: fixed; top: 64px; right: 16px; z-index: 70; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+#added-cards { position: fixed; top: 64px; right: 16px; z-index: 70; display: flex; flex-direction: column; gap: 10px; pointer-events: none; transition: right .22s ease; }
+/* beside the open side panel, not over its title and teaser */
+#panel.open ~ #added-cards { right: 436px; }
+@media (max-width: 1180px) { #panel.open ~ #added-cards { top: 112px; } }      /* (below the map's search) */
+@media (max-width: 840px) { #panel.open ~ #added-cards { top: auto; bottom: 16px; right: 16px; } }     /* (no room beside it) */
 .added-card {
   pointer-events: auto; position: relative; width: 380px; display: flex; gap: 12px; padding: 12px 14px 14px 12px;
   background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-hi); overflow: hidden;
