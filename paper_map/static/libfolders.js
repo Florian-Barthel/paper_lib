@@ -436,6 +436,8 @@ async function fmapSaveLayout(L) {
   } catch { toast("Could not save the places of the folders.", 3000); }
 }
 
+const SUB_VEIL = { light: 0.42, dark: 0.24 };         // the veil of a sub-folder over the folder it is in (style.css: .fmap-folder.sub)
+
 // a teaser on the Map: without the white of its paper, for the mode shown (Appearance; server.py makes them).
 // v: another number when they are made in another way (teaser_cut.py), so none is taken from the browser's cache
 // From far, the Map shows them small (160 px wide): all of them unpacked at full size would make it halt. big: the
@@ -507,9 +509,9 @@ function fmapCardHtml(p, x, y, card) {
 // image, the cells parted by thin lines; the title shows when the pointer is on a cell. The folders keep
 // the same places and sizes as with cards.
 // a cell: the image above, the caption below (the year as two digits, then the title, centred)
-function fmapTileCellHtml(p, x, y, w, h, font, capH) {
+function fmapTileCellHtml(p, x, y, w, h, font, capH, more = "") {
   const named = p.stackId && LIB.data?.stacks?.[p.stackId];
-  return `<div class="map-card tile${p.teaser ? "" : " no-img"}${p.nopdf ? " nopdf" : ""}${fmapStackAttrs(p)}" data-key="${esc(p.key)}" style="transform:translate(${x}px,${y}px);width:${w}px;height:${h}px" title="${fmapTip(p)}">
+  return `<div class="map-card tile${p.teaser ? "" : " no-img"}${p.nopdf ? " nopdf" : ""}${fmapStackAttrs(p)}" data-key="${esc(p.key)}" style="transform:translate(${x}px,${y}px);width:${w}px;height:${h}px${more}" title="${fmapTip(p)}">
       <div class="tile-img">${p.teaser ? `<img src="${mapTeaserUrl(p)}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}${NOPDF_BADGE(p)}</div>
       <div class="lib-title" style="font-size:${font.toFixed(1)}px;height:${capH.toFixed(1)}px">${named ? "" : venueTag(p) + cardYear(p)}<span class="lib-t">${esc(shortTitle(fmapTitle(p)))}</span></div>
     </div>`;
@@ -523,8 +525,9 @@ function fmapTileCaption(cw, ch) {
 }
 
 // papers in a box of W x H: the number of columns that gives the largest images (of the usual teaser
-// shape, shown whole), the last row's cells widened to fill it
-function fmapTilesHtml(papers, X, Y, W, H) {
+// shape, shown whole), the last row's cells widened to fill it; round: the two bottom corners' radius, for a grid
+// that reaches its folder's rounded corners
+function fmapTilesHtml(papers, X, Y, W, H, round = 0) {
   const n = papers.length, b = FMAP.tileLine, A = FMAP.tileAspect;
   if (!n) return "";
   let best = null;
@@ -537,11 +540,12 @@ function fmapTilesHtml(papers, X, Y, W, H) {
   }
   if (!best) return "";
   const { c, rows, ch } = best;
-  let html = `<div class="fmap-tiles" style="left:${X}px;top:${Y}px;width:${W}px;height:${H}px"></div>`;
+  let html = `<div class="fmap-tiles" style="left:${X}px;top:${Y}px;width:${W}px;height:${H}px${round ? `;border-radius:0 0 ${round}px ${round}px` : ""}"></div>`;
   papers.forEach((p, i) => {
     const r = Math.floor(i / c), inRow = r === rows - 1 ? n - r * c : c, k = i - r * c;
     const cw = (W - (inRow - 1) * b) / inRow, { font, capH } = fmapTileCaption(cw, ch);
-    html += fmapTileCellHtml(p, X + k * (cw + b), Y + r * (ch + b), cw, ch, font, capH);
+    const last = round && r === rows - 1, corners = last && (!k || k === inRow - 1) ? `;border-radius:0 0 ${k === inRow - 1 ? round : 0}px ${k ? 0 : round}px` : "";
+    html += fmapTileCellHtml(p, X + k * (cw + b), Y + r * (ch + b), cw, ch, font, capH, corners);
   });
   return html;
 }
@@ -605,7 +609,7 @@ function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
   if (node.ownBox) cards = "";                                     // (drawn in its box)
   else if (node.cards.length && APPEAR.v.tiles) {    // Tiles: one grid filling the folder below its title (a papers' box too), Appearance's margin around it
     const tm = APPEAR.v.tileMargin, y0 = (node.own ? 0 : fmapHead(node) * P.h - m) + tm;
-    cards = fmapTilesHtml(node.cards, tm, y0, Math.max(20, W - 2 * tm), Math.max(20, H - y0 - tm));
+    cards = fmapTilesHtml(node.cards, tm, y0, Math.max(20, W - 2 * tm), Math.max(20, H - y0 - tm), node.own ? 0 : Math.max(0, (node.depth ? 12 : 16) - tm));      // (12, 16: .fmap-folder's corners)
   }
   else if (treeOn()) cards = treeCardsHtml(node.cards, off.x * P.w - m, off.y * P.h - mv, (r.w - 2 * off.x) * P.w, (r.h - off.y - (node.own ? 0 : FMAP.padY)) * P.h);
   else cards = node.cards.map((p, i) => fmapCardHtml(p, ...at(cells[i]), card)).join("");
@@ -626,7 +630,10 @@ function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
   const room = node.all.length || (node.cards.length && !APPEAR.v.tiles) ? Math.max(row, cy0 * P.h - top + inset) : row;
   const acts = node.id ? `<span class="fmap-acts"><button class="fmap-act" data-act="sub" title="New folder inside this one">＋</button><button class="fmap-act" data-act="del" title="Delete this folder (its papers and sub-folders move up one level)">×</button></span>` : "";
   const empty = !node.papers.length && !node.all.length ? `<div class="fmap-empty" style="top:${P.h - m}px">${node.id ? removeButton(Math.min((H - row) * 0.3, W * 0.14), node.name) : "No papers"}</div>` : "";
-  return `<div class="fmap-folder${node.depth ? " sub" : ""}" data-folder="${esc(node.id)}" style="${tint}left:${left - ox}px;top:${top - oy}px;width:${W}px;height:${H}px;z-index:${r.z || 0}">
+  // (--veiled: how much of its main folder's colour the veils over it, one per level, have covered: SUB_VEIL)
+  const cover = (a) => (100 * (1 - (1 - a) ** node.depth)).toFixed(1) + "%";
+  const veiled = node.depth ? `--veiled:${cover(SUB_VEIL.light)};--veiled-dark:${cover(SUB_VEIL.dark)};` : "";
+  return `<div class="fmap-folder${node.depth ? " sub" : ""}" data-folder="${esc(node.id)}" style="${tint}${veiled}left:${left - ox}px;top:${top - oy}px;width:${W}px;height:${H}px;z-index:${r.z || 0}">
       <div class="fmap-bar" title="${treeOn() ? `Drag onto another folder to put “${esc(node.label)}” in there` : `Drag to move “${esc(node.label)}”`}" style="height:${bar}px;font-size:${(bar * 0.5).toFixed(1)}px"><span class="fmap-grip"></span>${acts}</div>
       <div class="fmap-head" title="${esc(node.label)} · ${node.total} paper${node.total === 1 ? "" : "s"}${node.id ? " · double-click to rename it" : ""}" style="left:${pad}px;right:${pad}px;top:0;height:${room.toFixed(1)}px"><span class="fmap-name" style="font-size:${fs.toFixed(1)}px">${esc(node.name)}</span></div>
       ${empty}${cards}${subs}

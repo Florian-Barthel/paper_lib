@@ -1201,7 +1201,8 @@ body.page-library #lib-bar { display: flex; }
 #lib-body.no-venues .lib-title .venue { display: none; }
 
 /* Map, Tiles: a folder's papers as a grid of image cells, parted by thin lines */
-.fmap-tiles { position: absolute; background: var(--g-line, var(--line)); border-radius: 3px; }
+/* (the lines' colour ends 1.5 px on screen inside the grid's edge, or it would show there as a fine line around it) */
+.fmap-tiles { position: absolute; background: var(--g-line, var(--line)) content-box; padding: calc(1.5px / var(--k, 1)); }
 .fmap .map-card.tile { padding: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--panel); overflow: hidden; }
 .fmap .map-card.tile:hover { box-shadow: 0 0 0 2px var(--accent); z-index: 2; }
 .fmap .map-card.tile { display: flex; flex-direction: column; }
@@ -1218,8 +1219,13 @@ body.page-library #lib-bar { display: flex; }
 .map-card.tile.no-img .tile-img { display: none; }
 .map-card.tile.no-img .lib-title { flex: 1; height: auto !important; white-space: normal; flex-wrap: wrap; align-content: center; text-align: center; }
 
-/* teasers without the white of their paper (Appearance): on their folder's colour */
-#lib-body.clear .fmap .map-card.tile, #lib-body.clear .fmap .map-card .map-teaser { background: var(--g-bg, var(--panel)); }
+/* teasers without the white of their paper (Appearance): on the colour of the folder or sub-folder they are in */
+#lib-body.clear .fmap .map-card.tile, #lib-body.clear .fmap .map-card .map-teaser {
+  background: color-mix(in srgb, #fff var(--veiled, 0%), var(--g-bg, var(--panel)));
+}
+:root[data-theme="dark"] #lib-body.clear .fmap :is(.map-card.tile, .map-card .map-teaser) {
+  background: color-mix(in srgb, var(--g-line, var(--line)) var(--veiled-dark, 0%), var(--g-bg, var(--panel)));
+}
 
 /* the year in front of a title only when no conference tag (which has the year) is shown */
 #lib-body:not(.no-venues) .lib-title .venue + .card-year { display: none; }
@@ -1481,7 +1487,9 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
 .fmap-folder, .fmap-folder.sub { border: 0; }
 .fmap-folder::before { content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; border-radius: inherit; border: 2px solid var(--g-line, var(--line)); }
 .fmap-folder.sub::before { border: 3px solid color-mix(in srgb, var(--g-ink, var(--ink-2)) var(--sub-edge), var(--g-line, var(--line))); }
-.fmap-folder.sub { background: rgba(var(--veil), .42); }
+/* a sub-folder is lighter than the folder it is in, in both modes (.42, 24%: SUB_VEIL in libfolders.js) */
+.fmap-folder.sub { background: rgba(255, 255, 255, .42); }
+:root[data-theme="dark"] .fmap-folder.sub:not(.drop) { background: color-mix(in srgb, var(--g-line, var(--line)) 24%, transparent); }
 #lib-body .lib-folder.lib-sub, #lib-body.grid .lib-folder.lib-sub { border: 2px solid color-mix(in srgb, var(--g-ink, var(--ink-2)) var(--sub-edge), var(--g-line, var(--line))); }
 #lib-body .lib-folder.lib-sub.drop, #lib-body.grid .lib-folder.lib-sub.drop { border-color: var(--accent); }
 
