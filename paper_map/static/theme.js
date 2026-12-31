@@ -18,7 +18,7 @@ const THEME = (() => {
 
   // the pictures on the page that come in both
   const swap = () => {
-    document.querySelectorAll('img[src*="/region?"]').forEach((img) => { img.src = themedSrc(img.getAttribute("src")); });
+    document.querySelectorAll('img[src*="/region?"], img[src*="cut=1"]').forEach((img) => { img.src = themedSrc(img.getAttribute("src")); });
     if (typeof turnPages === "function") turnPages();
   };
   const set = (on) => {

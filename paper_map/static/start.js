@@ -1,5 +1,5 @@
 // The start page: Library, Notes and Ideas, and below them the papers visited last (kept by the server, see
-// history.py). Shown when the app opens and nothing else is asked for, and by the house in the top bar.
+// history.py). Shown when the app is launched. The list alone is the History page (in the menu).
 "use strict";
 
 const START = { papers: null, shown: 12, seq: 0, opening: false };
@@ -17,7 +17,11 @@ function visitedWhen(t) {
   return d.toLocaleDateString("en", { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
 }
 
+const startShown = () => LIB.page === "start" || LIB.page === "history";
+
 async function renderStart() {
+  $("#start-page").classList.toggle("history", LIB.page === "history");
+  $("#start-title").textContent = LIB.page === "history" ? "History" : "Last visited";
   const seq = ++START.seq;
   if (START.papers) paintStart();                // at once from what is known, then read again
   let d;
@@ -68,8 +72,8 @@ async function openVisited(key) {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || r.statusText);
     toast("");
-    if (LIB.page !== "start") return;                 // went somewhere else meanwhile
-    if (d.id !== state.jobId) { state.trail = []; goToJob(d.id, p.title); }
+    if (!startShown()) return;                        // went somewhere else meanwhile
+    if (d.id !== state.jobId) goToJob(d.id, p.title);
     else { if (!readerOn()) setMode("reader"); goPage(null); refreshOpenPaper(); }
   } catch (e) {
     toast("");
@@ -90,20 +94,17 @@ function startError(msg) {
   el.hidden = !msg;
 }
 
-// a paper that could not be shown: back to the start page, which says why
+// a paper that could not be shown: the History page instead, which says why
 function paperFailed(msg) {
   resetPaper();
-  state.trail = [];
-  updateBack();
   $("#paper-info").hidden = true;
   $("#paper-title").textContent = "";
-  history.replaceState(null, "", location.pathname);
-  showPage(null);
+  NAV.instead("history");
+  showPage("history");
   startError(msg);
 }
 
 function setupStart() {
-  $("#btn-start").onclick = () => goPage("start");
   $("#start-page").addEventListener("click", (e) => {
     const go = e.target.closest("[data-go]");
     if (go) { goPage(go.dataset.go); return; }
@@ -127,5 +128,5 @@ function setupStart() {
     renderStart();
   };
   // back in this tab: papers may have been opened in another one
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && LIB.page === "start") renderStart(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && startShown()) renderStart(); });
 }

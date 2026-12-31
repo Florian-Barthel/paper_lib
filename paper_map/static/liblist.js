@@ -202,11 +202,11 @@ function renderFileList() {
   for (const s of subs) {
     const c = colors[s.f.id];
     const what = [s.folders ? `${s.folders} folder${s.folders === 1 ? "" : "s"}` : "", `${s.papers} paper${s.papers === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
-    rows.push(`<div class="fl-row fl-folder${FL.sel === "folder:" + s.f.id ? " sel" : ""}" data-folder="${esc(s.f.id)}" title="${esc(s.f.id)} (double click to open)">
+    rows.push(`<div class="fl-row fl-folder${FL.sel === "folder:" + s.f.id ? " sel" : ""}" draggable="true" data-folder="${esc(s.f.id)}" title="${esc(s.f.id)} (double click to open)">
       <div class="fl-ico" style="${c ? `${groupVars(c)}color:var(--g-ink)` : ""}">${FL_SVG.folder}</div>
       <div class="fl-name"><span class="fl-t">${esc(s.f.name)}</span></div>
       <span class="fl-venue"></span><span class="fl-date"></span><div class="fl-auth muted">${what}</div><span class="fl-added"></span>
-      <div class="fl-act"><button class="fl-ren" title="Rename this folder (F2)">✎</button><button class="fl-del" title="Delete this folder (its papers and sub-folders move up one level)">×</button></div>
+      <div class="fl-act"><button class="fl-ren" title="Rename this folder (F2)">✎</button><button class="fl-mv" title="Move this folder into another one, or merge it with one">${MOVE_SVG}</button><button class="fl-del" title="Delete this folder (its papers and sub-folders move up one level)">×</button></div>
     </div>`);
   }
   for (const p of list) {
@@ -388,6 +388,7 @@ function setupFileList() {
       return;
     }
     if (t.closest(".fl-ren")) { flRename(row.dataset.folder); return; }
+    if (t.closest(".fl-mv")) { moveFolderAsk(row.dataset.folder); return; }
     if (t.closest(".fl-del")) { deleteFolderAsk(row.dataset.folder); return; }
     if (t.closest("input")) return;
     flSelect(row, { preview: true });
@@ -402,7 +403,7 @@ function setupFileList() {
     if (inList(e) && e.target.id === "fl-rows") { document.querySelectorAll("#lib-body .fl-row.sel").forEach((x) => x.classList.remove("sel")); FL.sel = null; }
   });
 
-  // dragging a paper onto a folder, the ".." row or a part of the path
+  // dragging a paper or a folder onto a folder, the ".." row or a part of the path
   const dropOf = (e) => {
     let t = e.target;
     if (t && t.nodeType !== 1) t = t.parentElement;
@@ -414,33 +415,38 @@ function setupFileList() {
   };
   const clearDrop = () => body.querySelectorAll(".fl-drop").forEach((x) => x.classList.remove("fl-drop"));
   body.addEventListener("dragstart", (e) => {
-    const row = e.target.closest?.(".fl-paper");
-    if (!row || !inList(e)) return;
-    FL.drag = row.dataset.key;
+    const row = e.target.closest?.(".fl-paper, .fl-folder");
+    if (!row || !inList(e) || row.querySelector(".fl-rename")) return;
+    FL.drag = row.dataset.key || null;
+    FL.dragFolder = row.dataset.folder || null;
     LIB.fdrag = true;
-    e.dataTransfer.setData("application/x-fl-paper", row.dataset.key);
-    e.dataTransfer.setData("text/plain", row.dataset.key);       // some browsers start a drag only with text
+    e.dataTransfer.setData("application/x-fl-paper", FL.drag || "");
+    e.dataTransfer.setData("text/plain", FL.drag || FL.dragFolder);       // some browsers start a drag only with text
     e.dataTransfer.effectAllowed = "move";
     row.classList.add("dragging");
     body.classList.add("fl-dragging");
     setTimeout(closePanel, 0);             // the preview is out of the way while a paper is carried
   });
   body.addEventListener("dragover", (e) => {
-    if (!FL.drag) return;
+    if (!FL.drag && !FL.dragFolder) return;
     const t = dropOf(e);
     clearDrop();
-    if (t) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; t.el.classList.add("fl-drop"); }
+    if (t && !(FL.dragFolder && !canMoveFolder(FL.dragFolder, t.folder))) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; t.el.classList.add("fl-drop"); }
   });
   body.addEventListener("dragleave", (e) => { if (!e.relatedTarget || !body.contains(e.relatedTarget)) clearDrop(); });
   body.addEventListener("drop", (e) => {
-    if (!FL.drag) return;
-    const t = dropOf(e), key = FL.drag;
+    if (!FL.drag && !FL.dragFolder) return;
+    const t = dropOf(e), key = FL.drag, dir = FL.dragFolder;
     if (t) { e.preventDefault(); e.stopPropagation(); }
     clearDrop();
-    if (t) flMove(key, t.folder);
+    if (t && key) flMove(key, t.folder);
+    if (t && dir && canMoveFolder(dir, t.folder)) {        // (a folder of that name there: the dialog asks)
+      LIB.fdrag = false;
+      if (folderNamed(t.folder, dir.split("/").pop())) moveFolderAsk(dir, t.folder); else moveFolderTo(dir, t.folder, false);
+    }
   });
   body.addEventListener("dragend", () => {
-    FL.drag = null;
+    FL.drag = FL.dragFolder = null;
     LIB.fdrag = false;
     clearDrop();
     body.classList.remove("fl-dragging");
@@ -451,7 +457,7 @@ function setupFileList() {
   // the keyboard: arrows, Enter, Backspace, F2, and Ctrl+F (⌘F on a Mac) for the search
   document.addEventListener("keydown", (e) => {
     const find = modKey(e) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f";
-    // on the Map and the Mindmap: their search box
+    // on the Map: its search box
     if (isCanvasView() && LIB.page === "library" && find && $("#map-q")) {
       e.preventDefault(); $("#map-q").focus(); $("#map-q").select(); return;
     }

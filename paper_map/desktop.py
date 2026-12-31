@@ -187,7 +187,7 @@ def _run_window(check: bool = False) -> None:
             library._write(INSTANCE, {"port": s.port, "pid": os.getpid()})
             first_page.wait(20)
             _browser_keys(window)
-            window.load_url(s.url + "/#library")
+            window.load_url(s.url + ("/#library" if check else "/"))            # (the start page)
             if check:
                 _check_window(window, s.url)
         except Exception as e:
@@ -284,19 +284,18 @@ class Tray:
             srv.merge_ui_state(_webkit_settings(), keep=True)
         self.check = check
         self.s = Server(PORT)
-        self.url = self.s.url + "/#library"
         self.s.app.post("/api/app/show")(lambda: (self.open(), {"ok": True})[1])
         self.s.start()
         library._write(INSTANCE, {"port": self.s.port, "pid": os.getpid()})
         print("Paper Lib at", self.s.url, flush=True)
 
-    def open(self) -> None:
-        _open_in_browser(self.url)
+    def open(self, page: str = "#library") -> None:
+        _open_in_browser(self.s.url + "/" + page)
 
     def ready(self, quit) -> None:
         """The icon is shown: open the pages (or, as the test, ask the server and quit)."""
         if not self.check:
-            self.open()
+            self.open("")                   # (the start page; asked for again later: the library)
             return
 
         def test():

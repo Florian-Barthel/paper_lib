@@ -213,12 +213,11 @@ async function openCitingPaper(p, row) {
     closePanel();
     if (ctx.from === "library") {
       LIB.previewKey = null;
-      if (d.id !== state.jobId) { state.trail = []; goToJob(d.id, p.title || ""); }
+      if (d.id !== state.jobId) goToJob(d.id, p.title || "");
       else { if (!readerOn()) setMode("reader"); goPage(null); }
       return;
     }
     if (d.id === state.jobId) return;
-    rememberHere();
     goToJob(d.id, p.title || "");
   } catch (e) {
     toast(e.message, 4000);

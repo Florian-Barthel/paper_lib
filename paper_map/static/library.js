@@ -5,7 +5,7 @@
 const LIB = {
   data: null, page: null,
   // how the papers are shown: a grid or the Map (kept in the browser); the cards have one size
-  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return ["list", "mindmap", "explore", "overview"].includes(v) ? v : "map"; } catch { return "map"; } })(),
+  view: (() => { try { const v = localStorage.getItem("paper-map-lib-view"); return ["list", "explore", "overview"].includes(v) ? v : "map"; } catch { return "map"; } })(),
   size: "s",
   // the conference tags on the cards (CVPR'24): shown or not. Kept in the library (so another computer
   // has it too), off until switched on; taken from the library when it is first read
@@ -41,7 +41,7 @@ const libByDate = (a, b) => (b.year || 0) - (a.year || 0) || (b.arxiv || "").loc
 
 const APPEAR_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
 
-// the Appearance button (appearance.js): only on the Map and the Mindmap; on while its panel is open
+// the Appearance button (appearance.js): only on the Map; on while its panel is open
 function paintAppearButton() {
   const b = $("#lib-appearance");
   if (!b) return;
@@ -64,15 +64,18 @@ function paintEdit() {
   b.setAttribute("aria-pressed", String(LIB.edit));
   b.title = LIB.edit ? "Leave edit mode: the folders are fixed again" : "Edit mode: move, resize and delete the folders";
   $("#lib-body").classList.toggle("fmap-edit", (LIB.edit || LIB.ctrl) && LIB.view === "map");
+  paintMenuButton();
 }
 
 const COMPACT_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 4v6h6M20 4v6h-6M4 20v-6h6M20 20v-6h-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
-// the Organize button: only on the Map
+// the Organize button: only on the Map, with the folders placed by hand, while there is something to organize
+// (by size, it shows up over the map: treeOffer)
 function paintCompact() {
   const b = $("#lib-compact");
   if (!b) return;
-  b.hidden = LIB.view !== "map";
+  if (LIB.view !== "map" || !treeOn()) $("#map-organize").hidden = true;
+  b.hidden = LIB.view !== "map" || treeOn() || TREE.from !== "hand" || !FMAP.layout || !fmapCompacted();
   b.innerHTML = `${COMPACT_SVG}<span>Organize</span>`;
   b.title = "Trim every folder to what is in it (height first, then width) and close the gaps between folders. The rest of the map stays as it is. ⌘Z undoes it.";
 }
@@ -104,7 +107,7 @@ function authorLine(list) {
 }
 
 // the views drawn on a plane you can pan and zoom
-function isCanvasView() { return LIB.view === "map" || LIB.view === "mindmap"; }
+function isCanvasView() { return LIB.view === "map"; }
 
 function applyLibView() {
   const box = $("#lib-body");
@@ -127,7 +130,7 @@ function applyLibView() {
 
 // ---------------------------------------------------------------------------- pages
 // show a page (called for the address: use goPage to go somewhere)
-function showPage(name) {           // "start", "library", "notes", "ideas", "settings", "nopdf" or null (back to the paper; none open: start)
+function showPage(name) {           // "start", "history", "library", "notes", "ideas", "settings", "nopdf" or null (back to the paper; none open: start)
   if (!name && !state.paper && !state.jobId) name = "start";
   if (LIB.page === "ideas" && name !== "ideas") ideaSave();      // (what was written in an idea, saved now)
   LIB.page = name;
@@ -135,8 +138,7 @@ function showPage(name) {           // "start", "library", "notes", "ideas", "se
   document.body.classList.toggle("page-library", name === "library");
   $("#empty").hidden = true;
   $("#empty").classList.remove("overlay");
-  $("#start-page").hidden = name !== "start";
-  $("#btn-start").classList.toggle("on", name === "start");
+  $("#start-page").hidden = name !== "start" && name !== "history";
   $("#library-page").hidden = name !== "library";
   $("#settings-page").hidden = name !== "settings";
   $("#allnotes-page").hidden = name !== "notes";
@@ -145,15 +147,11 @@ function showPage(name) {           // "start", "library", "notes", "ideas", "se
   $("#btn-allnotes").classList.toggle("on", name === "notes");
   $("#btn-ideas").classList.toggle("on", name === "ideas");
   $("#btn-library").classList.toggle("on", name === "library");
-  $("#btn-settings").classList.toggle("on", name === "settings" || name === "nopdf");
-  // on the library / settings: the way back to the paper that is open
-  const title = state.paper?.title || $("#paper-title").textContent || "";
-  $("#btn-to-paper").hidden = !(name && state.jobId);
-  $("#to-paper-title").textContent = title || "paper";
-  $("#btn-to-paper").title = title ? `Back to “${title}” (Esc)` : "Back to the paper (Esc)";
+  closeMenu();
+  paintMenuButton();
   $("#tooltip").hidden = true;
   if (name || LIB.previewKey) closePanel();     // a library paper's preview doesn't follow to the paper
-  if (name === "start") { startError(""); renderStart(); }
+  if (name === "start" || name === "history") { startError(""); renderStart(); }
   if (name === "library") renderLibrary();
   if (name === "settings") renderSettings();
   if (name === "notes") renderAllNotes();
@@ -282,8 +280,7 @@ function paintLibrary() {
   paintReadingFilter();
   drawCanvas();
 }
-// the Map or the Mindmap, whichever is chosen
-function drawCanvas() { if (LIB.view === "mindmap") renderMind(); else if (LIB.view === "map") renderFolderMap(); }
+function drawCanvas() { if (LIB.view === "map") renderFolderMap(); }
 
 // PDFs dropped on the library page are added to it without opening them (the server reads their
 // title and Figure 1 in the background, so the list is refreshed again a few seconds later)
@@ -490,8 +487,10 @@ async function unstack(sid) {
 function goPage(name) {
   const hash = name || (state.jobId ? "job=" + state.jobId : "");
   if (location.hash.replace(/^#/, "") === hash) { showPage(name); return; }
+  NAV.leave();
   if (hash) location.hash = hash;
   else { history.pushState(null, "", location.pathname); showPage(null); }
+  NAV.arrive();
 }
 
 // a click on a paper (list, grid or map) shows its preview in the side panel; "Open paper" there (or a
@@ -680,7 +679,7 @@ async function openLibraryPaper(key) {
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || r.statusText);
     toast("");
-    if (d.id !== state.jobId) { state.trail = []; goToJob(d.id, p ? p.title : ""); }    // a fresh start, no Back trail
+    if (d.id !== state.jobId) goToJob(d.id, p ? p.title : "");
     else { if (!readerOn()) setMode("reader"); goPage(null); refreshOpenPaper(); }
   } catch (e) {
     toast(e.message, 4000);
@@ -694,6 +693,7 @@ function setupLibrary() {
   $("#lib-groups").addEventListener("click", (e) => { e.stopPropagation(); toggleGroupsMenu(); });
   paintCompact();
   $("#lib-compact").addEventListener("click", fmapCompactNow);
+  $("#map-organize").addEventListener("click", treeOrganize);
   paintEdit();
   // holding Ctrl (Command on a Mac) is edit mode for as long as it is held
   const holdCtrl = (on) => { if (LIB.ctrl !== on) { LIB.ctrl = on; paintEdit(); } };
@@ -722,8 +722,6 @@ function setupLibrary() {
   setupMap();
   setupFileList();
   $("#btn-library").onclick = () => goPage("library");
-  $("#btn-to-paper").onclick = () => goPage(null);
-  $("#btn-settings").onclick = () => goPage(LIB.page === "settings" && state.jobId ? null : "settings");
   $("#lib-add").onclick = () => openStart();
   // Escape on a page goes back to the open paper
   document.addEventListener("keydown", (e) => {
@@ -762,6 +760,7 @@ async function renderSettings() {
       : "";
     LIB.settings = s;
     paintNoPdfButton();
+    zoteroResume();
     renderWelcome(s);
     showVersion(s);
     checkDir();
@@ -879,7 +878,7 @@ function setupSettings() {
 }
 
 // ---------------------------------------------------------------------------- visible groups
-// Folders can be hidden (top bar: Visible groups, an eye per folder): in the list and grid their boxes
+// Folders can be hidden (menu: Visible groups, an eye per folder): in the list and grid their boxes
 // are left out, the Map packs the folders still shown anew, without gaps. A hidden folder's sub-folders
 // are hidden with it. Kept in the browser; "" is Unsorted.
 LIB.hidden = (() => { try { return new Set(JSON.parse(localStorage.getItem("paper-map-lib-hidden") || "[]")); } catch { return new Set(); } })();
@@ -919,12 +918,13 @@ function paintGroupsButton() {
   b.classList.toggle("on", hiddenN > 0);
   b.innerHTML = `${EYE_SVG.on}<span>Visible groups</span>${hiddenN ? `<span class="lib-groups-n">${shownTops}/${tops.length}</span>` : ""}`;
   b.title = hiddenN ? `${hiddenN} folder${hiddenN === 1 ? " is" : "s are"} hidden: choose which folders are shown` : "Choose which folders are shown";
+  paintMenuButton();
 }
 
 function applyHiddenGroups() {
   saveHidden();
   paintGroupsButton();
-  if (isCanvasView() && LIB.data) { drawCanvas(); mapFit(); }      // packed anew, all of it in view
+  if (isCanvasView() && LIB.data) { FMAP.refit = true; drawCanvas(); mapFit(); }      // packed anew, all of it in view
   paintGroupsMenu();
 }
 
@@ -940,9 +940,9 @@ function toggleGroupsMenu() {
   pop.setAttribute("role", "dialog");
   pop.setAttribute("aria-label", "Visible groups");
   document.body.appendChild(pop);
-  const r = $("#lib-groups").getBoundingClientRect();
+  const r = $("#btn-menu").getBoundingClientRect();                 // (below the menu it was chosen in)
   pop.style.top = r.bottom + 6 + "px";
-  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 308)) + "px";
+  pop.style.left = Math.max(8, Math.min(r.right, window.innerWidth - 8) - 300) + "px";
   $("#lib-groups").setAttribute("aria-expanded", "true");
   paintGroupsMenu();
   pop.addEventListener("change", (e) => {

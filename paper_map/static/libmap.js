@@ -1,4 +1,4 @@
-// The Map's stage (and the Mindmap's, libmind.js): pan (drag), zoom (wheel, pinch, the buttons), and what a drag on it does (move or resize
+// The Map's stage: pan (drag), zoom (wheel, pinch, the buttons), and what a drag on it does (move or resize
 // a folder, carry a paper, or pan). What is drawn on it is in libfolders.js.
 
 const MAP = {
@@ -14,6 +14,7 @@ const MAP = {
 function mapApplyView() {
   const w = $("#lib-body .map-world");
   if (!w) return;
+  mapSharpen();
   const { x, y, k } = MAP.view;
   const place = (px, py) => { w.style.transform = `translate(${px}px, ${py}px) scale(${k})`; };
   // --k is for what keeps its size on screen (a folder's resize corner, the marks on covered folders).
@@ -37,13 +38,14 @@ function mapApplyView() {
 function mapFit() {
   const stage = $("#lib-body .map-stage");
   if (!stage) return;
-  const bounds = LIB.view === "mindmap" ? MIND.bounds : LIB.view === "map" ? FMAP.bounds : null;
+  const bounds = LIB.view === "map" ? FMAP.bounds : null;
   if (!bounds) return;
   const { x0, y0, x1, y1 } = bounds, pad = 40;
   const W = stage.clientWidth, H = stage.clientHeight;
   const k = Math.min(1.2, W / (x1 - x0 + 2 * pad), H / (y1 - y0 + 2 * pad));
   MAP.least = Math.min(0.08, k);                  // (a large map can be zoomed out to all of it)
   MAP.view = MAP.views[LIB.view] = { k, x: W / 2 - k * (x0 + x1) / 2, y: H / 2 - k * (y0 + y1) / 2 };
+  MAP.fitted = { ...MAP.view };
   mapApplyView();
 }
 
@@ -58,10 +60,10 @@ function setupMap() {
   let drag = null;
   fmapSetupFolders(box);
   box.addEventListener("pointerdown", (e) => {
-    // a folder's name being edited is saved by a click anywhere else (the map keeps the focus where it
-    // is, so it is let go of here)
+    // a name being edited (a folder's, or a stack's in the side panel) is saved by a click anywhere else (the
+    // map keeps the focus where it is, so it is let go of here)
     const editing = document.activeElement;
-    if (editing?.matches?.(".fmap-rename") && !e.target.closest?.(".fmap-rename")) editing.blur();
+    if (editing?.matches?.("input, textarea, [contenteditable]") && !editing.contains(e.target)) editing.blur();
     const stage = e.target.closest?.(".map-stage");
     if (!stage || e.button !== 0 || e.target.closest(".map-zoom, .map-search, .fmap-acts, .fmap-act, .fmap-rename")) return;
     const card = e.target.closest(".map-card");
@@ -128,7 +130,7 @@ function setupMap() {
     MAP.dragging = false;
     afterDrag();
     if (d.carry && d.moved) { fmapCarryEnd(d); return; }
-    if (d.folder && d.moved) { fmapArrangeEnd(d); return; }
+    if (d.folder && d.moved) { fmapArrangeEnd(d, false, true); return; }
     if (d.moved) return;                                  // a pan is not a click
     if (d.card?.dataset.stack) previewStack(d.card.dataset.stack, d.card.dataset.key);   // a stack: its panel
     else if (d.card) previewLibraryPaper(d.card.dataset.key);
@@ -159,7 +161,7 @@ function setupMap() {
     const z = e.target.closest?.(".map-zoom button");
     if (!z) return;
     const stage = box.querySelector(".map-stage");
-    if (z.dataset.z === "pack") { if (LIB.view === "mindmap") mindAnew(); else fmapPackAnew(); return; }      // all folders arranged anew
+    if (z.dataset.z === "pack") { fmapPackAnew(); return; }      // all folders arranged anew
     if (z.dataset.z === "fit") mapFit();
     else mapZoomAt(z.dataset.z === "in" ? 1.3 : 1 / 1.3, stage.clientWidth / 2, stage.clientHeight / 2);
   });
@@ -176,18 +178,29 @@ function cardYear(p) {
   return p.year ? `<b class="card-year">'${esc(String(p.year).slice(-2))}</b>` : "";
 }
 
-// Map, Tiles: a caption (tag, year, title) too wide for its cell is made smaller until it fits, down to
-// 10 px; one too long even then keeps its size and ends in "…". Layout sizes, so the zoom does not matter.
+// Map, Tiles: the captions (tag, year, title) are one line, all of a row in one size. One that is just too wide is
+// made smaller to show whole (down to 62 %: a name like ShapeGPT); a longer one keeps its size and ends in "…". The texts are
+// measured on a canvas, so the page need not be laid out for it.
+const TILE_TEXT = { ctx: null, known: new Map() };
+function tileTextW(text, bold) {                      // a text's width, in font sizes
+  const id = (bold ? "b" : "") + text;
+  let w = TILE_TEXT.known.get(id);
+  if (w === undefined) {
+    const c = TILE_TEXT.ctx ||= document.createElement("canvas").getContext("2d");
+    c.font = `${bold ? 700 : 600} 12px ${getComputedStyle(document.body).fontFamily}`;       // (system fonts are wider when small)
+    TILE_TEXT.known.set(id, w = c.measureText(text).width / 12);
+  }
+  return w;
+}
 function fitTileTitles(roots = null) {
   const caps = (roots || [$("#lib-body")]).flatMap((r) => [...r.querySelectorAll(".map-card.tile:not(.no-img) .lib-title")]);
-  if (!caps.length) return;
-  for (const c of caps) { c.style.fontSize = c.dataset.font || c.style.fontSize; c.dataset.font = c.style.fontSize; c.lastElementChild.style.flexShrink = "0"; }
-  const need = caps.map((c) => [c.scrollWidth, c.clientWidth]);
-  caps.forEach((c, i) => {
-    const [want, room] = need[i], base = parseFloat(c.dataset.font);
-    c.lastElementChild.style.flexShrink = "";
-    if (want <= room) return;
-    const fit = base * (room - 12) / Math.max(1, want - 12) * 0.97;     // 12: the padding, which stays
-    if (fit >= 10) c.style.fontSize = fit.toFixed(1) + "px";
-  });
+  for (const c of caps) {
+    const base = parseFloat(c.dataset.font ||= c.style.fontSize), room = parseFloat(c.parentElement.style.width) - 14;
+    const venue = LIB.venues && c.querySelector(".venue"), year = !venue && APPEAR.v.year && c.querySelector(".card-year");
+    let w = tileTextW(c.lastElementChild.textContent);
+    if (venue) w += tileTextW(venue.textContent, true) * 0.8 + 0.95;       // (its padding, and the room after it)
+    else if (year) w += tileTextW(year.textContent, true) + 0.35;
+    const fit = room / w * 0.95;
+    c.style.fontSize = (fit < base && fit >= Math.max(10, base * 0.62) ? fit : base).toFixed(1) + "px";
+  }
 }

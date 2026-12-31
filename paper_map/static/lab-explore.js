@@ -300,7 +300,7 @@ LAB_RENDER.explore = function (box, m) {
           body: JSON.stringify({ arxiv: e.arxiv, title: e.title, authors: e.authors || [], venue: e.venue || null, year: e.year || null, cites: e.mode === "citing" ? e.linked[0]?.title || "" : "" }) });
         const d = await r.json();
         if (!r.ok) throw new Error(d.detail || r.statusText);
-        toast(""); closePanel(); LIB.previewKey = null; state.trail = []; goToJob(d.id, e.title);
+        toast(""); closePanel(); LIB.previewKey = null; goToJob(d.id, e.title);
       } catch (err) { toast(`Could not open it: ${err.message}`, 5000); b.disabled = false; }
       return;
     }

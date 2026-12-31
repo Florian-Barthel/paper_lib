@@ -24,11 +24,12 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
-from . import __version__, abstracts, history, ideas, library, links, papermeta, resolver, venues
+from . import __version__, abstracts, history, ideas, library, links, papermeta, resolver, venues, zotero
 from .darkpage import darken, image_rects
 from .pdfparse import parse_pdf
 from .html_teaser import teaser_from_html
 from .teaser import extract_teaser, teaser_from_box
+from . import teaser_cut
 
 STATIC = Path(__file__).resolve().parent / "static"
 app = FastAPI(title="Paper Lib")
@@ -1489,12 +1490,88 @@ def get_library_region(key: str, p: int, x0: float, y0: float, x1: float, y1: fl
     return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
+# the Map's teasers without the white of their paper (teaser_cut.py): made once per teaser, for light and dark, and
+# kept on this computer. A few are made while the page waits for them; of many (a library shown so for the first
+# time) the page gets the teasers as they are, and asks which are left (/api/teaser-cuts) to load the others again
+CUTS = resolver.CACHE_DIR / "cuts"
+_cuts_todo: dict[str, Path] = {}                 # file name -> the teaser it is made from
+_cuts_cond = threading.Condition()
+_cuts_busy = False
+
+
+def _cut_name(key: str, st) -> str:
+    return f"{key}-{teaser_cut.VERSION}-{st.st_mtime_ns:x}-{st.st_size:x}"
+
+
+def _make_cuts() -> None:
+    global _cuts_busy
+    while True:
+        with _cuts_cond:
+            if not _cuts_todo:
+                _cuts_busy = False
+                _cuts_cond.notify_all()
+                return
+            name, src = next(iter(_cuts_todo.items()))
+        try:
+            made = teaser_cut.cut_teaser(src.read_bytes())
+        except Exception:
+            made = None                          # not an image that can be read: shown as it is
+        try:
+            key = name.rsplit("-", 3)[0]
+            for old in CUTS.glob(f"{key}-*.webp"):
+                if old.name.rsplit("-", 4)[0] == key:
+                    old.unlink(missing_ok=True)      # of the paper's teaser before
+            for mode, data in zip(("light", "dark"), made or (b"", b"")):        # (empty: nothing to take away)
+                library._write_bytes(CUTS / f"{name}-{mode}.webp", data)
+        except OSError:
+            pass
+        with _cuts_cond:
+            _cuts_todo.pop(name, None)
+            _cuts_cond.notify_all()
+
+
+def _cut_file(key: str, src: Path, dark: bool) -> Path | None:
+    """The teaser without its white, or None when it is not there yet."""
+    global _cuts_busy
+    name = _cut_name(key, src.stat())
+    f = CUTS / f"{name}-{'dark' if dark else 'light'}.webp"
+    if f.exists():
+        return f
+    with _cuts_cond:
+        _cuts_todo[name] = src
+        if not _cuts_busy:
+            _cuts_busy = True
+            threading.Thread(target=_make_cuts, daemon=True).start()
+        if len(_cuts_todo) <= 3:
+            _cuts_cond.wait_for(lambda: name not in _cuts_todo, timeout=2)
+    return f if f.exists() else None
+
+
+@app.get("/api/teaser-cuts")
+def teaser_cuts_left():
+    with _cuts_cond:
+        return {"todo": [name.rsplit("-", 3)[0] for name in _cuts_todo]}
+
+
 @app.get("/api/library/{key}/teaser")
-def get_library_teaser(key: str):
-    p = library.paper_dir(_lib_key(key)) / "teaser.jpg"
+def get_library_teaser(key: str, cut: bool = False, dark: bool = False, small: bool = False):
+    key = _lib_key(key)
+    p = library.paper_dir(key) / "teaser.jpg"
     if not p.exists():
         raise HTTPException(404, "No teaser.")
-    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+    keep = "private, max-age=3600"
+    if cut:
+        f = _cut_file(key, p, dark)
+        if f and f.stat().st_size:
+            if small:
+                s = f.with_name(f.stem + ".s.webp")
+                if not s.exists():
+                    library._write_bytes(s, teaser_cut.small(f.read_bytes()))
+                f = s
+            return FileResponse(f, media_type="image/webp", headers={"Cache-Control": keep})
+        if not f:
+            keep = "no-store"
+    return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": keep})
 
 
 @app.delete("/api/library/{key}/teaser")
@@ -1653,12 +1730,39 @@ def rename_folder(fid: str, body: dict):
 
 
 @app.delete("/api/library-folders/{fid:path}")
-def delete_folder(fid: str):
-    """Remove a folder; its papers and sub-folders go up into the folder it is in."""
+def delete_folder(fid: str, empty: bool = False):
+    """Remove a folder; its papers and sub-folders go up into the folder it is in. empty: only if it has none."""
     try:
-        return {"ok": True, "removed": library.delete_folder(fid)}
+        return {"ok": True, "removed": library.delete_folder(fid, empty)}
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e))
+
+
+class FolderMoveIn(BaseModel):
+    id: str
+    to: str = ""                 # the folder it goes into ("" = the library folder itself)
+    merge: bool = False          # its papers and sub-folders go in there and it is gone, instead of a folder inside it
+
+
+@app.post("/api/folder-move")
+def move_folder(body: FolderMoveIn):
+    if zotero.running():
+        raise HTTPException(409, "Papers are being imported from Zotero. Wait until that is done, or stop it.")
+    try:
+        return library.move_folder(body.id, body.to, body.merge)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/folder-move/{token}/undo")
+def undo_folder_move(token: str):
+    if zotero.running():
+        raise HTTPException(409, "Papers are being imported from Zotero. Wait until that is done, or stop it.")
+    try:
+        library.undo_move(token)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
 
 
 @app.get("/api/library-prefs")
@@ -1740,6 +1844,8 @@ def get_update():
 
 @app.post("/api/settings")
 def post_settings(body: dict):
+    if zotero.running():
+        raise HTTPException(409, "Papers are being imported from Zotero. Wait until that is done, or stop it.")
     try:
         return library.set_root(str(body.get("library_dir") or ""), bool(body.get("copy", True)))
     except (ValueError, OSError) as e:
@@ -1762,6 +1868,45 @@ def browse_settings(body: dict):
         return {"path": library.browse_folder(body.get("initial"))}
     except Exception as e:
         raise HTTPException(500, f"Could not open a folder dialog: {e}")
+
+
+# ---------------------------------------------------------------------------- import from Zotero (zotero.py)
+@app.get("/api/zotero")
+def get_zotero(dir: str = ""):
+    """What is in the Zotero library (of this folder, or the one found on this computer)."""
+    try:
+        return zotero.overview(dir.strip() or None)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
+class ZoteroIn(BaseModel):
+    dir: str
+    collections: list[str]
+    into: str = ""               # a folder to put all of it in
+    notes: bool = True
+    missing: bool = True         # also the papers whose PDF isn't on this computer
+
+
+@app.post("/api/zotero/import")
+def post_zotero_import(body: ZoteroIn):
+    try:
+        zotero.start(body.dir, body.collections, body.into.strip(), body.notes, body.missing,
+                     lambda key: find_library_pdf(key)["found"])
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return zotero.STATE
+
+
+@app.get("/api/zotero/import")
+def get_zotero_import():
+    return zotero.STATE
+
+
+@app.post("/api/zotero/stop")
+def stop_zotero_import():
+    zotero.stop()
+    return {"ok": True}
 
 
 @app.get("/api/jobs/{job_id}/abstract/{idx}")

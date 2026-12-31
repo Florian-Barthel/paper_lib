@@ -461,8 +461,28 @@ body.fullscreen.reading:not(.page-open) #topbar:focus-within { transform: none; 
 }
 
 /* ------------------------------------------------------------------ opening cited papers */
-#btn-back { flex-shrink: 0; }
-#btn-back[hidden] { display: none; }
+/* Back: always there and always as wide (about 15 characters), so what is beside it stays in its place */
+#btn-back { flex: none; width: calc(15ch + 26px); display: inline-flex; align-items: center; gap: 5px; overflow: hidden; }
+#back-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#btn-back:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+/* the menu at the right end of the top bar */
+#btn-menu { position: relative; }
+#btn-menu.on, #btn-menu[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+#btn-menu.dot::after { content: ""; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent-fill); border: 2px solid var(--panel); }
+#main-menu {
+  position: fixed; z-index: 900; min-width: 200px; padding: 5px; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 36px rgba(0, 0, 0, .18);
+}
+#main-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none;
+  font-size: 13.5px; text-align: left; cursor: pointer; color: var(--ink);
+}
+#main-menu button:hover, #main-menu button:focus-visible { background: var(--hover); outline: none; }
+#main-menu button svg { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
+#main-menu button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+#main-menu button.on svg { color: inherit; }
+#main-menu .lib-groups-n { margin-left: auto; }
+#mm-lib { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 5px; }
 .card.opening { opacity: .6; }
 .card.opening .thumb::after {
   content: ""; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px; border-radius: 50%;
@@ -474,6 +494,9 @@ body.fullscreen.reading:not(.page-open) #topbar:focus-within { transform: none; 
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #toast[hidden] { display: none; }
+#toast:has(.toast-act) { white-space: normal; }
+.toast-act { font: inherit; font-weight: 700; margin-left: 8px; padding: 2px 9px; border: 1px solid rgba(255, 255, 255, .45); border-radius: 6px; background: none; color: #fff; cursor: pointer; }
+.toast-act:hover { background: rgba(255, 255, 255, .15); }
 .p-read {
   font: inherit; font-size: 12.5px; cursor: pointer; color: #fff; background: var(--accent-fill); border: 1px solid var(--accent-fill);
   padding: 3px 10px; border-radius: 6px;
@@ -595,7 +618,6 @@ body.rv-dragging .rv-text { box-shadow: 0 0 0 2px var(--accent-soft); }
 #topbar .btn.nav svg { flex-shrink: 0; }
 #topbar .btn.nav.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .btn.icon { padding: 5px 8px; display: inline-flex; align-items: center; }
-#btn-settings.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .page { position: fixed; inset: 56px 0 0 0; overflow-y: auto; background: var(--page); z-index: 12; }
 .page[hidden] { display: none; }
 body.page-open #note-palette, body.page-open #zoom-ui { display: none !important; }
@@ -604,8 +626,9 @@ body.page-open #note-palette, body.page-open #zoom-ui { display: none !important
 code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; background: var(--chip-2); padding: 1px 5px; border-radius: 4px; }
 
 /* ---- the start page */
-#btn-start.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-#btn-start { flex-shrink: 0; }
+#start-page.history .start-go { display: none; }
+#start-page.history .start-head { margin-top: 0; }
+#start-page.history .start-head h2 { font-size: 22px; }
 .start-wrap { max-width: 820px; margin: 0 auto; padding: 44px 24px 60px; }
 .start-go { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .start-go button {
@@ -703,6 +726,22 @@ input.lib-folder-name:focus { border-color: var(--accent); outline: 2px solid va
 .st-field { font-size: 13.5px; color: var(--ink); min-width: 190px; }
 #st-cols button { min-width: 36px; }
 
+/* import from Zotero (in the settings) */
+#zo-status { font-size: 12.5px; color: var(--ink-2); }
+#zo-box { margin-top: 12px; }
+.zo-dir { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; font-family: ui-monospace, Consolas, monospace; background: var(--panel); color: var(--ink); }
+.zo-tree { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; margin: 8px 0 12px; }
+.zo-tree label { display: flex; align-items: center; gap: 7px; padding: 3px 8px; border-radius: 6px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.zo-tree label:hover { background: var(--accent-soft); }
+.zo-tree .n { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+.zo-all { border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; color: var(--accent); cursor: pointer; }
+#zo-box .st-check { align-items: flex-start; margin-top: 8px; line-height: 1.45; }
+#zo-box .zo-sum { margin: 14px 0 0; color: var(--ink); }
+.zo-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 10px 0; }
+.zo-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+#zo-box .zo-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zo-done { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; color: var(--ink); }
+
 /* ------------------------------------------------------------------ supplementary material */
 .r-supp-head {
   position: absolute; display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -712,14 +751,11 @@ input.lib-folder-name:focus { border-color: var(--accent); outline: 2px solid va
 .lib-supp-add { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; color: var(--ink-2); white-space: nowrap; }
 .lib-supp-add:hover { border-color: var(--accent); color: var(--accent); }
 /* the library and settings are pages of their own: no paper controls in the top bar */
-body.page-open #viewmode, body.page-open #paper-info, body.page-open #btn-back,
+body.page-open #viewmode, body.page-open #paper-info,
 body.page-open #controls .check, body.page-open #btn-general, body.page-open #btn-box { display: none !important; }
 body.page-open #controls:not([hidden]) ~ #global-actions { margin-left: 0; }
 body.page-open #controls { margin-left: auto; }
 body.page-library #controls { display: none !important; }
-#btn-to-paper { display: inline-flex; align-items: center; gap: 4px; max-width: 420px; min-width: 0; }
-#btn-to-paper[hidden] { display: none; }
-#to-paper-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 
 /* ------------------------------------------------------------------ library views: list / grid, large / small */
 #lib-view { margin-left: auto; }
@@ -1074,11 +1110,10 @@ body.page-library #lib-bar { display: flex; }
 }
 .fmap-folder.sub { background: rgba(var(--veil), .35); border-width: 1.5px; border-radius: 12px; }
 .fmap-head {
-  position: absolute; left: 16px; right: 16px; top: 8px; display: flex; align-items: center; gap: 12px;
+  position: absolute; display: flex; align-items: center; justify-content: center;
   color: var(--g-ink, var(--ink-2)); white-space: nowrap; overflow: hidden;
 }
 .fmap-name { font-size: 42px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.fmap-folder.sub .fmap-head { top: 8px; }
 /* Map: a folder is moved by its top bar, resized by its bottom-right corner (the same size on screen at any zoom) */
 /* the bar at a folder's top: dragged to move the folder (a grip in its middle), its buttons on the right */
 .fmap-bar {
@@ -1112,7 +1147,7 @@ body.page-library #lib-bar { display: flex; }
 .map-stage.arranging, .map-stage.carrying { cursor: grabbing !important; }
 .blink .map-stage.arranging *, .blink .map-stage.carrying * { cursor: grabbing !important; }
 .blink .map-stage.arranging .fmap-acts, .blink .map-stage.carrying .fmap-acts { visibility: hidden; }
-/* Map: a folder's buttons (rename, new sub-folder, delete), on its title while the pointer is on it */
+/* Map: a folder's buttons (new sub-folder, delete), on its title while the pointer is on it */
 .fmap-acts {
   position: absolute; right: 1.1em; top: 50%; transform: translateY(-50%); display: flex; gap: .3em; cursor: default;
 }
@@ -1121,13 +1156,10 @@ body.page-library #lib-bar { display: flex; }
   border-radius: .35em; border: .08em solid var(--g-line, var(--line)); background: rgba(var(--panel-rgb), .85); color: var(--g-ink, var(--ink-2));
 }
 .fmap-act:hover { border-color: var(--accent); color: var(--accent); }
-/* the pencil beside a folder's name: quiet until the pointer is on the title */
-.fmap-act.fmap-pen { flex: none; border-color: transparent; background: transparent; opacity: .45; }
-.fmap-head:hover .fmap-act.fmap-pen { opacity: 1; border-color: var(--g-line, var(--line)); background: rgba(var(--panel-rgb), .85); }
-.fmap-act.fmap-pen:hover { border-color: var(--accent); color: var(--accent); }
 .fmap-act[data-act="del"]:hover { border-color: var(--bad); color: var(--bad); }
+.fmap-act svg { width: 1em; height: 1em; display: block; margin: auto; }
 .fmap-rename {
-  font: inherit; font-weight: 700; letter-spacing: -.01em; color: inherit; flex: 1; min-width: 0;
+  font: inherit; font-weight: 700; letter-spacing: -.01em; color: inherit; flex: 1; min-width: 0; text-align: center;
   background: var(--panel); border: 3px solid var(--accent); border-radius: .15em; padding: 0 .15em; outline: none;
 }
 /* Map: a folder under others, marked on top of them (its outline, the covered part hatched, its name) */
@@ -1146,9 +1178,13 @@ body.page-library #lib-bar { display: flex; }
   border: calc(1.5px / var(--k, 1)) dashed var(--g-line, var(--line)); box-shadow: 0 2px 10px rgba(0, 0, 0, .18);
 }
 .fmap-folder.sub .fmap-name { font-size: 30px; }
-.fmap-count { flex: none; font-size: 21px; font-weight: 700; padding: 0 .55em; border-radius: .75em; background: var(--g-line, var(--line)); }
-.fmap-empty { position: absolute; left: 16px; font-size: 12px; color: var(--ink-3); }
-.fmap .map-card { background: var(--panel); border-color: var(--rim); }
+.fmap-empty { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--ink-3); }
+.fmap-act.fmap-remove { width: auto; height: auto; padding: .6em 1em; border-radius: .45em; background: var(--panel); }
+.fmap-act.fmap-remove:hover { border-color: var(--bad); color: var(--bad); }
+.fmap-act.fmap-remove:disabled { opacity: .5; cursor: default; }
+.fmap .map-card { background: var(--panel); border-color: var(--rim); transform-origin: 0 0; }
+/* the folders by size (libtree.js): not resized, not arranged by hand */
+#lib-body.fmap-auto :is(.fmap-rs, .map-stage.fmap .map-zoom [data-z="pack"]) { display: none; }
 .fmap .map-card:not(.tile) { padding: 4px; }
 .fmap .map-card .map-teaser { aspect-ratio: var(--teaser-aspect, 2); border-radius: max(0px, calc(var(--card-radius, 9px) - 4px)); margin-bottom: 4px; }
 .fmap .map-card:not(.tile) { border-radius: var(--card-radius, 9px); }
@@ -1158,6 +1194,8 @@ body.page-library #lib-bar { display: flex; }
 .fmap .map-card.carried { opacity: .3; }
 .fmap-ghost { position: fixed; z-index: 1000; pointer-events: none; transform-origin: 0 0; box-shadow: 0 0 0 3px var(--accent), 0 12px 32px rgba(0, 0, 0, .25); }
 .fmap-folder.drop { box-shadow: 0 0 0 4px var(--accent); }
+.map-stage.arranging .fmap-folder.drop { box-shadow: 0 0 0 max(4px, calc(4px / var(--k, 1))) var(--accent); }
+.fmap-slot[hidden] { display: none; }
 .fmap-folder.sub.drop { background: var(--accent-soft); }
 /* the conference tags on the cards can be hidden (Appearance) */
 #lib-body.no-venues .lib-title .venue { display: none; }
@@ -1171,6 +1209,7 @@ body.page-library #lib-bar { display: flex; }
 .map-card.tile img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .map-card.tile .lib-title { flex: none; justify-content: center; gap: .35em; padding: 0 6px; line-height: 1.35; font-weight: 600; }
 .map-card.tile .lib-title .venue { font-size: .72em; line-height: 1.5; }
+#lib-body .fmap .map-card.tile .lib-title .venue { font-size: .72em; line-height: 1.4; padding: 0 .35em; }
 .map-card .card-year { flex: none; color: var(--ink-3); font-weight: 700; }
 /* map cards: one title size per card size (Map's cards are wider) */
 #lib-body.size-s .map-card:not(.tile) .lib-title { font-size: 12px; }
@@ -1179,33 +1218,13 @@ body.page-library #lib-bar { display: flex; }
 .map-card.tile.no-img .tile-img { display: none; }
 .map-card.tile.no-img .lib-title { flex: 1; height: auto !important; white-space: normal; flex-wrap: wrap; align-content: center; text-align: center; }
 
-/* Mindmap: the folders as boxes, sub-folders around their folder (libmind.js) */
-.mind-lines { position: absolute; left: 0; top: 0; overflow: visible; }
-.mind-lines path { fill: none; stroke: color-mix(in srgb, var(--g-ink, var(--ink-3)) 45%, var(--g-line, var(--ink-3))); stroke-width: max(4px, calc(1.6px / var(--k, 1))); stroke-linecap: round; }
-.mind-lines path.nohit { opacity: .3; }
-.fmap-folder.mind-box { border-radius: 22px; }
-.fmap-folder.mind-box::before { border-width: max(3px, calc(1.2px / var(--k, 1))); }
-.mind-box > .fmap-head { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0; text-align: center; overflow: visible; color: var(--g-ink, var(--ink-2)); }
-.mind-box .fmap-name { line-height: 1.14; overflow: visible; white-space: nowrap; }
-.mind-box .fmap-rename { width: 100%; max-width: 8em; text-align: center; }
-.mind-n { font-size: .34em; line-height: 1.5; opacity: .8; font-weight: 600; }
-.fmap .map-card.mind-card { display: flex; align-items: stretch; gap: 10px; padding: 4px; border-color: var(--g-line, var(--rim)); }
-.fmap .map-card.mind-card .map-teaser, .mind-card .map-teaser { flex: none; height: 100%; aspect-ratio: auto; margin: 0; background: var(--plate); }
-.mind-card .map-teaser img { object-fit: var(--teaser-fit, contain); }
-.mind-title {
-  flex: 1; min-width: 0; align-self: center; margin: 0 6px 0 0; max-height: 100%; overflow: hidden;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.29; font-weight: 600; color: var(--ink); overflow-wrap: break-word;
-}
-.fmap .map-card.mind-card.stack, .fmap .map-card.mind-card.stack:hover { box-shadow: 2px 2px 0 -1px var(--panel), 2px 2px 0 0 var(--edge), 4px 4px 0 -1px var(--panel), 4px 4px 0 0 var(--edge); }
-.fmap .map-card.mind-card.stack:hover { outline: 2px solid var(--accent); }
+/* teasers without the white of their paper (Appearance): on their folder's colour */
+#lib-body.clear .fmap .map-card.tile, #lib-body.clear .fmap .map-card .map-teaser { background: var(--g-bg, var(--panel)); }
 
 /* the year in front of a title only when no conference tag (which has the year) is shown */
 #lib-body:not(.no-venues) .lib-title .venue + .card-year { display: none; }
 
 /* Visible groups: a window with an eye per folder */
-#lib-groups { display: inline-flex; align-items: center; gap: 5px; }
-#lib-groups[hidden] { display: none; }
-#lib-groups.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .lib-groups-n { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 8px; background: var(--accent-fill); color: #fff; }
 #lib-body .lib-folder[hidden] { display: none !important; }
 #lib-groups-pop {
@@ -1329,7 +1348,6 @@ body.page-library #lib-bar { display: flex; }
 /* Map: the folders' top bars (move, new sub-folder, delete) and resize corners only in edit mode */
 /* (not while a folder is being moved or resized, even when Ctrl is let go meanwhile) */
 #lib-body:not(.fmap-edit):not(:has(.arranging)) :is(.fmap-bar, .fmap-rs, .fmap-under-tag) { display: none; }
-#lib-edit.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
 /* ------------------------------------------------------------------ Library, List: a file browser */
 #lib-body.filelist { margin: 0; }
@@ -1395,6 +1413,7 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
   cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1;
 }
 .fl-act button:hover { border-color: var(--accent); color: var(--accent); background: var(--panel); }
+.fl-act .fl-mv svg { width: 14px; height: 14px; }
 .fl-act .fl-del:hover { border-color: var(--bad); color: var(--bad); }
 .fl-folder .fl-act button, .fl-paper .fl-bm:not(.on) { opacity: 0; }
 .fl-row:hover .fl-act button, .fl-row.sel .fl-act button, .fl-act button:focus-visible { opacity: 1; }
@@ -1405,11 +1424,47 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
 .fl-empty { padding: 28px 16px; margin: 0; }
 .fl-status { padding: 10px 12px; font-size: 12.5px; color: var(--ink-3); }
 
+/* a folder moved into another one: the dialog that asks where */
+#folder-move { width: 440px; max-width: calc(100vw - 32px); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: 0 18px 50px rgba(0, 0, 0, .28); }
+#folder-move::backdrop { background: rgba(15, 20, 30, .35); }
+#folder-move form { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; margin: 0; }
+#folder-move h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+#folder-move .seg { align-self: flex-start; }
+#folder-move .fm-q { font: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
+#folder-move .fm-list { height: 300px; max-height: 45vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
+#folder-move .fm-to { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; color: var(--ink); text-align: left; cursor: pointer; }
+#folder-move .fm-to:hover { background: var(--hover); }
+#folder-move .fm-to.on { background: var(--accent-soft); font-weight: 650; }
+#folder-move .fm-to:disabled { color: var(--ink-3); cursor: default; background: none; }
+#folder-move .fm-dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+#folder-move .fm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#folder-move .fm-n { color: var(--ink-3); font-size: 12px; font-weight: 400; }
+#folder-move .fm-what { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink-2); min-height: 3em; }
+#folder-move .fm-foot { display: flex; justify-content: flex-end; gap: 8px; }
+#folder-move .fm-opt { display: flex; flex-direction: column; gap: 3px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.45; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+#folder-move .fm-opt b { font-size: 14px; }
+#folder-move .fm-opt span { color: var(--ink-2); }
+#folder-move .fm-opt:hover, #folder-move .fm-opt:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+#folder-move .fm-opt:disabled { opacity: .5; cursor: default; }
+#folder-move .btn:disabled { opacity: .5; cursor: default; }
+
 /* Map: the search box (top left); cards that do not match are hidden */
 .map-search {
   position: absolute; left: 12px; top: 12px; z-index: 6; width: min(340px, calc(100% - 24px)); height: 34px; display: flex; align-items: center; gap: 8px;
   padding: 0 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); color: var(--ink-3); cursor: text;
 }
+/* Organize, over the Map: shows up when folders changed size (treeOffer) */
+#map-organize {
+  position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; white-space: nowrap;
+  padding: 9px 16px; border: 0; border-radius: 999px; background: var(--accent-fill); color: #fff; font: inherit; font-size: 13.5px; font-weight: 600;
+  cursor: pointer; box-shadow: 0 6px 22px rgba(0, 0, 0, .22); animation: organize-in .3s cubic-bezier(.2, .9, .3, 1.2);
+}
+#map-organize[hidden] { display: none; }
+#map-organize:hover { filter: brightness(1.08); }
+#map-organize small { font-size: 12px; font-weight: 500; opacity: .85; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+@keyframes organize-in { from { opacity: 0; transform: translate(-50%, -16px) scale(.95); } }
+@media (prefers-reduced-motion: reduce) { #map-organize { animation: none; } }
+@media (max-width: 900px) { #map-organize small { display: none; } }
 .map-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--accent); }
 .map-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 13.5px; color: var(--ink); }
 #map-q-n { flex: none; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -1432,6 +1487,10 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
 
 /* Map: a folder's own papers (when it has sub-folders) are a box at its top left: only an outline in edit mode (dashed,
    with a corner to resize it, like a folder), else just the cards */
+/* Appearance: a shadow under the folders and sub-folders (not under one carried or dropped on, which have their own) */
+#lib-body.folder-shadow { --folder-shade: rgba(20, 24, 40, .3); }
+:root[data-theme="dark"] #lib-body.folder-shadow { --folder-shade: rgba(0, 0, 0, .7); }
+#lib-body.folder-shadow .fmap-folder:not(.fmap-ownf, .lifted, .drop) { box-shadow: 0 calc(var(--folder-shadow) * .3) var(--folder-shadow) var(--folder-shade); }
 .fmap-folder.fmap-ownf { background: none; box-shadow: none; border: 0; }
 .fmap-ownf::before { content: ""; position: absolute; inset: 0; border-radius: 10px; border: 1.5px dashed color-mix(in srgb, var(--g-ink, var(--ink-2)) 55%, transparent); pointer-events: none; display: none; }
 #lib-body.fmap-edit .fmap-ownf::before, #lib-body:has(.arranging) .fmap-ownf::before { display: block; }
@@ -1479,44 +1538,37 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
 .an-text { font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; }
 .an-page { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-right: 6px; }
 #an-body mark { background: var(--hi); color: inherit; border-radius: 2px; padding: 0 1px; }
-/* the library with a paper open as well: the way back to it gives way, so all buttons fit */
-@media (max-width: 1750px) {
-  body.page-library #btn-to-paper:not([hidden]) { flex: 0 1 200px; min-width: 44px; overflow: hidden; }
-  body.page-library #btn-to-paper:not([hidden]) ~ #lib-bar { flex: 1 0 auto; }
-}
 /* narrow: the buttons that have an icon show only that (their tooltips say what they do) */
 @media (max-width: 1430px) { #lib-bar > .btn > svg + span { display: none; } }
-@media (max-width: 1200px) {
+@media (max-width: 1340px) {
   body.page-library :is(#btn-library, #btn-allnotes, #btn-ideas) span, body.page-library #lib-count { display: none; }
 }
 @media (max-width: 1000px) { body.page-library #topbar { gap: 10px; } #lib-bar { gap: 6px; } #lib-view .lab-sep { display: none; } }
-@media (max-width: 1400px) { body.reading:not(.page-open) #btn-box span { display: none; } }
 /* the reader's bar gives way in steps, so that its last buttons stay in the window: first the words beside the
-   bookmark and the box, then those of Library, Notes and Ideas; earlier with "Add to library" or "Back" in it */
+   bookmark and the box, then those of Library, Notes and Ideas; earlier with "Add to library" in it */
 @media (max-width: 1640px) {
   body.reading:not(.page-open):has(#btn-save-paper:not([hidden])) #topbar { gap: 12px; }
   body.reading:not(.page-open):has(#btn-save-paper:not([hidden])) :is(#btn-box, #btn-reading) span { display: none; }
 }
 @media (max-width: 1480px) {
-  body.reading:not(.page-open):has(#btn-back:not([hidden])) #topbar { gap: 12px; }
-  body.reading:not(.page-open):has(#btn-back:not([hidden])) :is(#btn-box, #btn-reading) span { display: none; }
+  body.reading:not(.page-open) #topbar { gap: 12px; }
+  body.reading:not(.page-open) :is(#btn-box, #btn-reading) span { display: none; }
 }
 @media (max-width: 1420px) {
   body.reading:not(.page-open):has(#btn-save-paper:not([hidden])) #topbar .btn.nav span { display: none; }
 }
-@media (max-width: 1350px) {
-  body.reading:not(.page-open) #topbar { gap: 12px; }
-  body.reading:not(.page-open) :is(#btn-box, #btn-reading) span { display: none; }
-}
 @media (max-width: 1300px) {
-  body.reading:not(.page-open):has(#btn-back:not([hidden])) #topbar .btn.nav span { display: none; }
+  body.reading:not(.page-open) #topbar .btn.nav span { display: none; }
   body.reading:not(.page-open):has(#btn-save-paper:not([hidden])) #topbar { gap: 8px; }
   body.reading:not(.page-open):has(#btn-save-paper:not([hidden])) #topbar .btn:not(.nav) { padding: 6px 8px; }
   body.reading:not(.page-open):has(#btn-save-paper:not([hidden])) #viewmode button { width: 56px; }
   body.reading:not(.page-open):has(#btn-save-paper:not([hidden])) #controls { gap: 6px; }
 }
-@media (max-width: 1200px) {
-  body.reading:not(.page-open) #topbar .btn.nav span { display: none; }
+/* very narrow: Back is only its arrow */
+@media (max-width: 960px) { #btn-back { width: auto; } #back-title { display: none; } }
+@media (max-width: 1110px) {
+  body.reading:not(.page-open):has(#btn-save-paper:not([hidden])) #btn-back { width: auto; }
+  body.reading:not(.page-open):has(#btn-save-paper:not([hidden])) #back-title { display: none; }
 }
 /* a narrow window: the reader's top bar drawn closer together, so that all of it fits */
 @media (max-width: 1150px) {
@@ -1525,9 +1577,8 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
   body.reading:not(.page-open) #controls { gap: 6px; }
   body.reading:not(.page-open) #topbar .btn:not(.nav) { padding: 6px 8px; }
   body.reading:not(.page-open) #viewmode button { width: 56px; }
-  body.reading:not(.page-open) #btn-reading span { display: none; }   /* the bookmark alone (its tooltip says what it does) */
   body.reading:not(.page-open) #paper-info { min-width: 60px; overflow: hidden; }
-  body.reading:not(.page-open) #controls { flex-shrink: 1; }      /* (it scrolls sideways then, and the gear stays) */
+  body.reading:not(.page-open) #controls { flex-shrink: 1; }      /* (it scrolls sideways then, and the menu stays) */
 }
 @media (max-width: 1000px) {
   body.reading:not(.page-open) #topbar { padding: 0 8px; }
@@ -1536,9 +1587,6 @@ button.fl-crumb:hover { background: var(--accent-soft); color: var(--accent); }
 }
 
 /* ------------------------------------------------------------------ Appearance (the Map's look) */
-#lib-appearance { display: inline-flex; align-items: center; gap: 5px; }
-#lib-appearance[hidden] { display: none; }
-#lib-appearance.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 /* on the cards: no title, a title of two lines, no year, no shadow */
 #lib-body.t0 .fmap .map-card:not(.tile) .lib-title { display: none; }
 #lib-body.t0 .fmap .map-card:not(.tile) .map-teaser { margin-bottom: 0; }

@@ -662,17 +662,20 @@ class _Index:
         self.by_arxiv, self.by_ref, self.by_title, self.words = {}, {}, {}, []
         self.inv: dict[str, list[int]] = {}        # word -> the entries of self.words that have it
         for p in papers:
-            if p.get("arxiv"):
-                self.by_arxiv[_bare(p["arxiv"])] = p["key"]
-            if p.get("ref_key"):
-                self.by_ref[p["ref_key"]] = p["key"]
-            nt = resolver.norm_title(p["title"])
-            if nt:
-                self.by_title[nt] = p["key"]
-                self.words.append((p["key"], p["title"], _words(p["title"])))
-        for n, (_, _, lw) in enumerate(self.words):
-            for w in lw:
-                self.inv.setdefault(w, []).append(n)
+            self.add(p["key"], p["title"], p.get("arxiv"), p.get("ref_key"))
+
+    def add(self, key: str, title: str | None, arxiv: str | None = None, ref_key: str | None = None) -> None:
+        if arxiv:
+            self.by_arxiv[_bare(arxiv)] = key
+        if ref_key:
+            self.by_ref[ref_key] = key
+        nt = resolver.norm_title(title)
+        if nt:
+            self.by_title[nt] = key
+            words = _words(title)
+            for w in words:
+                self.inv.setdefault(w, []).append(len(self.words))
+            self.words.append((key, title, words))
 
     def find(self, ref_key: str | None, arxiv: str | None, titles) -> str | None:
         if arxiv and _bare(arxiv) in self.by_arxiv:
@@ -804,9 +807,10 @@ def _rename_files(key: str, base: str) -> None:
 
 
 def add(key: str, pdf: bytes, name: str, source: str | None = None, ref_key: str | None = None,
-        touch: bool = True, folder: str = "") -> bool:
+        touch: bool = True, folder: str = "", teaser: bool = True) -> bool:
     """Put a paper into the library (once): its PDF goes into the library folder (or the given folder of
-    it), named after the file name until its title is known. Returns True if it was new."""
+    it), named after the file name until its title is known. teaser: find its teaser, in the background.
+    Returns True if it was new."""
     with _lock:
         cur = info(key)
         new = pdf_path(key) is None
@@ -832,7 +836,7 @@ def add(key: str, pdf: bytes, name: str, source: str | None = None, ref_key: str
         if ref_key and not cur.get("ref_key"):
             cur["ref_key"] = ref_key           # a cited paper: its reference key, to recognise it in other papers
         _save_info(key, cur)
-    if new or not (paper_dir(key) / "teaser.jpg").exists():
+    if teaser and (new or not (paper_dir(key) / "teaser.jpg").exists()):
         threading.Thread(target=_make_teaser, args=(key, pdf), daemon=True).start()
     return new
 
@@ -1064,8 +1068,28 @@ def save_prefs(changes: dict) -> dict:
         if isinstance(changes.get("appearance"), dict):     # the Map's look (Appearance): numbers, switches, choices
             d["appearance"] = {str(k)[:40]: v for k, v in list(changes["appearance"].items())[:60]
                                if isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) <= 40)}
+        plan = changes.get("map_plan")                      # (the sizes the Map's folders are laid out for: see libtree.js)
+        if isinstance(plan, dict) and isinstance(plan.get("folders"), dict):
+            d["map_plan"] = {"stamp": int(plan.get("stamp") or 0), "folders": {
+                str(k)[:500]: [int(n) for n in v] for k, v in plan["folders"].items()
+                if isinstance(v, list) and len(v) == 2 and all(isinstance(n, int) and 0 <= n < 1_000_000 for n in v)}}
         _write(root() / DATA / "settings.json", d)
         return d
+
+
+def _rename_in_plan(old: str, new: str | None) -> None:
+    """A folder is at new now, or (None) a new one is made there: the size the Map keeps for it goes along, or is forgotten."""
+    with _lock:
+        d = prefs()
+        sizes = (d.get("map_plan") or {}).get("folders") or {}
+        inside = [k for k in sizes if k == old or k.startswith(old + "/")]
+        if not inside:
+            return
+        for k in inside:
+            v = sizes.pop(k)
+            if new is not None:
+                sizes[new + k[len(old):]] = v
+        _write(root() / DATA / "settings.json", d)
 
 
 # ---------------------------------------------------------------------------- folders
@@ -1110,13 +1134,15 @@ def create_folder(name: str, parent: str = "") -> str:
             p = where / f"{base} ({i})"
             i += 1
         p.mkdir(parents=True)
+        _rename_in_plan(_rel(p), None)
         return _rel(p)
 
 
-def _repoint(old: str, new: str) -> None:
-    """A folder moved from old to new (ids): the papers in it (and in its sub-folders) are there now."""
+def _repoint(old: str, new: str, keys=None) -> None:
+    """A folder moved from old to new (ids): the papers in it (and in its sub-folders) are there now.
+    keys: the only papers that can be in it, if known (else all are looked at)."""
     base = root() / DATA / "papers"
-    for d in base.iterdir() if base.exists() else []:
+    for d in [base / k for k in keys] if keys is not None else base.iterdir() if base.exists() else []:
         m = _read(d / "paper.json", {})
         changed = False
         for field in ("pdf", "supp_file"):
@@ -1147,6 +1173,7 @@ def rename_folder(fid: str, name: str) -> str:
         _repoint(fid, nid)
         _rename_in_layout(fid, nid)
         _rename_colour(fid, nid)
+        _rename_in_plan(fid, nid)
         return nid
 
 
@@ -1170,12 +1197,16 @@ def move(key: str, fid: str) -> None:
         _save_info(key, d)
 
 
-def delete_folder(fid: str) -> bool:
+def delete_folder(fid: str, empty: bool = False) -> bool:
     """Remove a folder: its papers and sub-folders go up into the folder it is in (the library folder
     itself for a top-level one); the folder on disk is deleted if nothing else is left in it.
-    Returns whether it was."""
+    empty: only if no papers and folders are in it (now, whatever the page showed). Returns whether it was."""
     with _lock:
         src = _folder_dir(fid)
+        if not fid:
+            raise ValueError("Unknown folder.")
+        if empty and (_papers_in(fid) or (src.is_dir() and any(p.is_dir() and not p.name.startswith(".") for p in src.iterdir()))):
+            raise ValueError(f"The folder “{src.name}” is not empty any more, so it was kept.")
         up = fid.rsplit("/", 1)[0] if "/" in fid else ""
         for p in listing()["papers"]:
             if p.get("folder") == fid:
@@ -1186,7 +1217,128 @@ def delete_folder(fid: str) -> bool:
                 old = _rel(sub)
                 os.replace(sub, to)
                 _repoint(old, _rel(to))
+                _rename_in_plan(old, _rel(to))
+        _drop_junk(src)
         return _rmdir(src)
+
+
+# ---- a folder moved into another one: as a folder inside it, or merged with it
+
+_moves: dict[str, dict] = {}            # how to take back the last moves (while the app runs): token -> what was done
+JUNK = {".ds_store", "desktop.ini", "thumbs.db"}       # what Finder and Explorer leave in a folder
+
+
+def move_folder(fid: str, to: str, merge: bool = False) -> dict:
+    """Move a folder into another one ("" = the library folder itself), with all that is in it. merge: its papers
+    and sub-folders go into that folder and it is gone; sub-folders with the same name are merged too. Returns
+    {"id": where its papers are now, "undo": a token for undo_move}."""
+    with _lock:
+        src, dst = _folder_dir(fid), _folder_dir(to)
+        if not fid:
+            raise ValueError("Unknown folder.")
+        if to == fid or to.startswith(fid + "/"):
+            raise ValueError("A folder can't be moved into itself.")
+        inside = _papers_in(fid)
+        for p, i in ((src, fid), (dst, to)):
+            if not p.is_dir():                  # (a folder with only papers without a PDF may not be on disk)
+                if not _papers_in(i):
+                    raise ValueError("Unknown folder.")
+                p.mkdir(parents=True, exist_ok=True)
+        done = {"id": fid, "steps": [], "gone": [], "colour": folder_colours().get(fid)}
+        token = uuid.uuid4().hex[:12]
+        _moves[token] = done                    # (also when it fails half way: what was moved so far)
+        for old in list(_moves)[:-50]:
+            del _moves[old]
+        if merge:
+            _merge_folder(src, dst, inside, done)
+            return {"id": to, "undo": token}
+        to_dir = dst / src.name
+        if to_dir == src:
+            raise ValueError("The folder is there already.")
+        if to_dir.exists():
+            raise ValueError(f"There is already a folder named “{src.name}” there.")
+        _move_dir(src, to_dir, inside, done)
+        return {"id": _rel(to_dir), "undo": token}
+
+
+def _papers_in(fid: str) -> dict[str, str]:
+    """The papers in a folder and its sub-folders: key -> the folder each is in."""
+    base = root() / DATA / "papers"
+    if not base.exists():
+        return {}
+    out = {}
+    for d, i in zip(*_paper_infos(base)):
+        rel = (i or {}).get("pdf") or ""
+        f = (i or {}).get("folder") or "" if (i or {}).get("nopdf") else rel.rsplit("/", 1)[0] if "/" in rel else ""
+        if f == fid or f.startswith(fid + "/"):
+            out[d.name] = f
+    return out
+
+
+def _move_dir(src: Path, dst: Path, papers, done: dict) -> None:
+    old, new = _rel(src), _rel(dst)
+    os.replace(src, dst)
+    done["steps"].append(("dir", old, new))
+    _repoint(old, new, papers)
+    _move_in_layout(old, new)
+    _rename_in_plan(old, new)
+
+
+def _merge_folder(src: Path, dst: Path, papers: dict[str, str], done: dict) -> None:
+    """What is in src goes into dst, and src is deleted (lock held)."""
+    fid, to = _rel(src), "" if _same(dst, root()) else _rel(dst)
+    for key, f in papers.items():
+        if f == fid:
+            move(key, to)
+            done["steps"].append(("paper", key, fid))
+    for p in sorted(src.iterdir()):
+        if p.is_dir() and not p.name.startswith("."):
+            sub = {k: f for k, f in papers.items() if f == _rel(p) or f.startswith(_rel(p) + "/")}
+            # (its name as it is on disk: "GANs" and "gans" are one folder on Windows and macOS)
+            there = next((x for x in dst.iterdir() if x.is_dir() and _same(x, dst / p.name)), None)
+            if there is None:
+                _move_dir(p, dst / p.name, sub, done)
+            elif there != src:
+                _merge_folder(p, there, sub, done)
+        elif not p.name.startswith(".") and p.name.lower() not in JUNK:       # a file of your own
+            q = _unique(dst / p.name)
+            shutil.move(str(p), str(q))
+            done["steps"].append(("file", _rel(p), _rel(q)))
+    _drop_junk(src)
+    if _rmdir(src):
+        done["gone"].append(fid)
+
+
+def _drop_junk(path: Path) -> None:
+    """Finder's and Explorer's own files, if nothing else is in the folder: it is empty to anyone who looks at it."""
+    left = list(path.iterdir()) if path.is_dir() else []
+    if all(p.is_file() and p.name.lower() in JUNK for p in left):
+        for p in left:
+            p.unlink(missing_ok=True)
+
+
+def undo_move(token: str) -> None:
+    """Take back a move_folder: everything goes back to where it was."""
+    with _lock:
+        done = _moves.pop(token, None)
+        if done is None:
+            raise ValueError("This move can't be undone any more.")
+        r = root()
+        for fid in reversed(done["gone"]):
+            (r / fid).mkdir(parents=True, exist_ok=True)
+        for kind, a, b in reversed(done["steps"]):
+            if kind == "paper":
+                if exists(a):
+                    move(a, b)
+            elif (r / b).exists() and not (r / a).exists():
+                (r / a).parent.mkdir(parents=True, exist_ok=True)
+                os.replace(r / b, r / a)
+                if kind == "dir":
+                    _repoint(b, a)
+                    _rename_in_layout(b, a)
+                    _rename_in_plan(b, a)
+        if done["colour"] is not None:              # (a top-level folder: the same colour again)
+            save_folder_colours({**folder_colours(), done["id"]: done["colour"]})
 
 
 def _rmdir(path: Path) -> bool:
@@ -1430,7 +1582,7 @@ def _listing() -> dict:
         scan_for_waiting()
     return {"root": str(root()), "folders": folders(papers), "papers": papers, "pending": bool(missing),
             "stacks": stack_names(), "colors": folder_colours(), "venues": bool(prefs().get("show_venues", False)),
-            "appearance": prefs().get("appearance") or {},
+            "appearance": prefs().get("appearance") or {}, "map_plan": prefs().get("map_plan") or {},
             **_layout_fields()}
 
 
@@ -1480,6 +1632,27 @@ def _rename_in_layout(old: str, new: str) -> None:
         moved = {(new + k[len(old):] if k == old or k.startswith(old + "/") else k): v for k, v in fs.items()}
         if moved != fs:
             _write(root() / DATA / "map-layout.json", {"folders": moved, "stamp": time.time() * 1000})
+
+
+def _move_in_layout(old: str, new: str) -> None:
+    """A folder moved into another one: what is in it keeps its places. Its own place there is below what that
+    folder has already; in one with no places yet, and at the top of the library, the Map finds one."""
+    with _lock:
+        lay = map_layout()
+        fs = lay.get("folders")
+        if not isinstance(fs, dict) or old not in fs:
+            return
+        up = new.rsplit("/", 1)[0] + "/" if "/" in new else None
+        beside = [v for k, v in fs.items() if up and k.startswith(up) and "/" not in k[len(up):] and k != old]
+        moved = {(new + k[len(old):] if k == old or k.startswith(old + "/") else k): v for k, v in fs.items()}
+        try:
+            if beside:
+                moved[new] = {**moved[new], "x": 0, "y": max(q["y"] + q["h"] for q in beside) + 0.5, "z": 0}
+            else:
+                del moved[new]
+        except (KeyError, TypeError):
+            moved.pop(new, None)
+        _write(root() / DATA / "map-layout.json", {"folders": moved, "stamp": time.time() * 1000})
 
 
 # ---------------------------------------------------------------------------- folder colours

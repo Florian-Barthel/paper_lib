@@ -21,5 +21,5 @@ folder of your own.
 The app is not signed, so the system warns you the first time. On Windows click *More info*, then *Run anyway*. On
 macOS open *System Settings > Privacy & Security* and click *Open Anyway*.
 
-Then open **Settings** (the gear) and choose your library folder. The
+Then open **Settings** (in the menu, top right) and choose your library folder. The
 [README](https://github.com/Florian-Barthel/paper_lib#readme) explains the rest.

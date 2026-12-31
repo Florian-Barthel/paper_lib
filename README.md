@@ -28,9 +28,8 @@ saved with a small teaser thumbnail.
 - **Library** in a plain folder that you can **sync across your computers through your own private cloud** (OneDrive,
   iCloud Drive, Dropbox, Google Drive): papers, notes and reviews live there, not on anyone's server. Every paper is a
   PDF **named after its title**, in real folders and sub-folders, so the library makes sense without the app too.
-  View it as a file-browser **list**, a zoomable **map** of all papers with every folder as a square, or a **connections**
-  map that clusters papers that cite each other. Add a **reading list**
-  and supplementary material.
+  View it as a file-browser **list** or a zoomable **map** of all papers with every folder as a square. Add a
+  **reading list** and supplementary material.
 - **Add papers** by PDF, arXiv ID or link, or paste a text with many links to add them all at once.
 - **Cited by**: which papers in your library cite the open paper (also shown below a paper's preview in the library),
   and, with **Load all citing papers**, which papers anywhere do (Semantic Scholar, kept for a few days). A citing
@@ -68,7 +67,7 @@ Your browser opens at http://127.0.0.1:8765. Drop a PDF on the page, or click **
 ID or PDF link (e.g. `2304.02643`). Options: `--port 9000`, `--no-browser`, `--host 0.0.0.0` (reachable from other
 computers in your network; there is no login, so only on networks you trust). To update: `git pull` and start again.
 
-**Where things are kept.** Open **Settings** (the gear) and choose a **library folder**, ideally inside a private
+**Where things are kept.** Open **Settings** (in the menu, top right) and choose a **library folder**, ideally inside a private
 cloud folder (OneDrive, iCloud Drive, Dropbox, Google Drive): your papers, notes, reviews and reading list are saved
 there, and your cloud syncs them. Install Paper Lib on another computer, point it to the same folder, and you
 continue where you left off. Until you choose one, the library is in `.cache/library`. Lookups of cited papers are
@@ -76,6 +75,14 @@ cached in `.cache`, so a paper opens instantly the second time. (The installed a
 instead: `%LOCALAPPDATA%\Paper Lib`, `~/Library/Application Support/Paper Lib` or `~/.local/share/paper-lib`.)
 The page's own settings (note colours, the reader's zoom, hidden folders, …) are kept there too, in `ui-state.json`,
 so they are the same in the app and in any browser.
+
+**Coming from Zotero?** **Settings > Import from Zotero…** copies its papers with their PDFs into the library: choose the
+collections, which become folders (sub-collections: folders inside them), in a folder "Zotero" or at the top of the
+library. Notes and highlights come along: highlights are placed on the page, or go to the paper notes if your PDF here is
+another one. A PDF that Zotero has not downloaded to this computer is looked for online; if none is found, the paper is
+saved without it. Papers you have already stay where they are, a paper in several collections goes into the deepest one,
+and importing again adds only what is new. Tags, web pages and notes that belong to no paper are not imported. Nothing in Zotero is
+changed.
 
 **Building the app.** `uv run --group desktop python -m paper_map.desktop` runs it as an icon in the menu bar
 (macOS) or tray (Windows, Ubuntu), and the pages open in your default browser; its menu opens them again or quits.
@@ -87,8 +94,15 @@ builds and their tests have passed, it is published with the downloads.
 
 ## Using it
 
-The **start page** (the house in the top bar) leads to your library, notes and ideas, and lists the papers you visited
-last; a click opens one again. The list is kept in the library folder, so it is the same on all your computers.
+When the app is launched, its **start page** leads to your library, notes and ideas, and lists the papers you visited
+last; a click opens one again. Later that list is under **History** in the menu (**☰**, top right). It is kept in the
+library folder, so it is the same on all your computers.
+
+**← Back** (top left, on every page) goes back through all you had open, pages and papers alike, each paper at the place
+and in the view you left it; it names where it leads. The browser's own back button does the same.
+
+The **menu** also has the **Settings** and, on the map, **Edit**, **Appearance** and **Visible groups**.
+A blue dot on it says that edit mode is on or that some folders are hidden.
 
 **Dark mode**: the moon in the top bar turns the whole app dark, the PDFs too: white text on black, while the images in
 them keep their colours (figures drawn as lines and shapes turn dark with the page). The PDF files stay as they are. The
@@ -109,7 +123,7 @@ sun switches back.
   automatic teaser** in the paper's preview goes back to Figure 1.
 - **Review**: the conference's review questions beside your notes; drag a note into an answer to add it as a bullet.
   **Copy all** copies the whole review. Other conferences' forms go in `REVIEW_FORMS` in `paper_map/static/review.js`.
-- **Read this paper** in a card's side panel opens that cited paper the same way; **← Back** returns.
+- **Read this paper** in a card's side panel opens that cited paper the same way; **← Back** (top left) returns.
 
 **Notes** (top left) lists the notes of every paper on one page: those on text with the quoted lines, those on a
 box with an image of the figure or formula, and the paper notes. Search them, or show one kind only; a click opens the
@@ -123,15 +137,17 @@ the side: drag a box note in as its image (resize it at its corner; a click open
 as a quote, or a paper as a link to it. Each idea is a Markdown file in `.paper-map/ideas` in the library folder, so
 ideas sync with it.
 
-**Library** (top left) shows the saved papers with their Figure 1. The top bar holds the count, the library folder
-and the controls: **List / Map / Mindmap / Connections**, **Large / Small**, **Appearance** (Map only: a panel at the side with
+**Library** (top left) shows the saved papers with their Figure 1. The top bar holds the count
+and the controls: **List / Map**, **Organize** (Map only, with the folders placed by hand, when there is something to organize), **Reading list**, **New folder**,
+**Add paper**; the menu (**☰**) has **Edit** (Map only), **Appearance** (a panel at the side with
 Cards or Tiles, the conference tags and the year on the cards, the title's size and lines, the card size and the space
-between cards, the teasers' shape (1:1 to 3:1) and whether they show whole or fill their area, rounded corners and
-shadows, the lines and margin of Tiles, and the padding inside folders, the space around them and the size of their
-names; every change shows at once and is kept in the library folder), **Visible groups** (an eye per folder and sub-folder shows or hides it; Alt+click shows
+between cards, the teasers' shape (1:1 to 3:1) and whether they show whole or fill their area, **Remove white background** (the white of the paper is taken out of the
+teasers, so they stand on their folder's colour; in dark mode their black text and lines are shown light, photos stay as
+they are; made once per teaser and kept on this computer, not in the library folder), rounded corners and
+shadows, the lines and margin of Tiles, and the padding inside folders, the space around them, a shadow under them and the
+size of their names; every change shows at once and is kept in the library folder), **Visible groups** (an eye per folder and sub-folder shows or hides it; Alt+click shows
 only that one; the Map packs the folders still shown anew, without gaps, and keeps its places for when all are
-shown again), **Collapse all**, **Reading list**, **New folder**,
-**Add paper**. Adding a paper that is in the library already adds nothing: the library says so, opens its
+shown again). Adding a paper that is in the library already adds nothing: the library says so, opens its
 preview and shows where it is.
 
 - **Links in the paper** (code, project page, demo, datasets, videos; not those of its bibliography) are listed in
@@ -140,6 +156,12 @@ preview and shows where it is.
   or **Open paper** opens it.
 - Create a folder with **New folder** (in the list: inside the folder that is open), and a folder inside a folder with the
   **＋** on its title on the map (in Edit mode). Sub-folders are boxes inside their parent.
+- Rename a folder on the map with a double-click on its name; Enter or a click anywhere else saves it, Escape does not.
+- Move a folder into another one with the **⇥** in its row in the list: as a folder
+  inside it, or **merged** with it: its papers and sub-folders go in there, sub-folders with the same name become one, and
+  the folder is gone. You can also drag a folder onto another: in the list, and on the map in Edit mode, where it asks
+  whether it should become a sub-folder or be merged. **Undo** in the message (or ⌘Z on the map) takes it back.
+- An empty folder has a large **Remove** button on the map (it can be undone the same way).
 - Drag papers between folders: onto a folder row (or the path above the list), or, on the map, carry the paper shown in
   the side panel onto a folder.
 - A paper's preview in the side panel also adds supplementary material with **Add supplementary material** (a PDF
@@ -151,8 +173,17 @@ preview and shows where it is.
   them; **New folder** makes one in the open folder. The search box looks through the whole library (title,
   authors, conference and abstract; the abstracts are read from the PDFs in the background the first time), and
   the column titles sort by name, conference, date, authors or the day added.
-- **Map**: all papers on one plane you can pan and zoom, each folder a square of its papers (newest first; wide cards whose image area
-  has the usual teaser shape, 2 : 1, so the images fill it; below it the year as two digits (when the
+- **Map, folders by size**: the folders fill one large rectangle without gaps, like the research areas of the Overview:
+  the one with the most papers at the top left, the smallest at the bottom right. Sub-folders fill their folder in the
+  same way, below its own papers, and the cards grow a little to use the room. The folders
+  stay where they are while papers come and go: the tiles (or cards) of the folder get smaller or larger instead. When
+  that changed something, an **Organize** button shows up over the map; it sorts the folders by size again and gives each
+  the room it needs (⌘Z puts them back). Only a new, moved or deleted folder, or one that gets so many papers that they
+  would be tiny, changes the others by itself. Everything that changes its place glides there. In Edit mode a folder can be
+  dragged onto another one, to put it in there or to merge the two. **Folder places** in Appearance switches to **By
+  hand**: then the folders are where you put them, as described next. Those places are kept while the map is by size.
+- **Map, folders by hand**: all papers on one plane you can pan and zoom, each folder a square of its papers (newest first; tiles, or cards
+  if you choose them in Appearance, each with its teaser image, cropped to 1.6 : 1; below it the year as two digits (when the
   conference tag, which has the year, is hidden) and the title),
   sub-folders as squares inside it (a folder's own papers always in its top-left corner, its sub-folders
   after them), the squares packed together. Boxes grow into the space
@@ -164,18 +195,7 @@ preview and shows where it is.
   To move a paper, click it (its preview opens) and then drag it onto another folder or sub-folder; dragging any
   other card pans the map. **Organize** trims every folder to what is in it (its height first, then its width) and closes the gaps between folders; the rest of the map stays as it is, and ⌘Z undoes it. **Tiles** (in Appearance) shows each folder's papers as one grid of cells instead of cards: the cells
   fill the folder, parted by thin lines, each one the teaser image (shown whole, as large as it fits) above a centred
-  caption: the year as two digits (unless the conference tag is shown), then the title, as large as the cell allows. The folders keep the same places either way.
-- **Mindmap**: every folder is a colored box: its name in the middle, its papers around the name, from the newest (top
-  left) to the oldest (bottom right). Sub-folders are boxes of their own, in a lighter shade of their folder's color:
-  they stand all around it, at equal angles, each joined to it by a line. Papers are flat cards (1 : 5):
-  the teaser, and beside it the title (up to its colon), as large as fits on two lines; longer ones are cut off.
-  **Appearance** changes the largest title size, the cards' shape, width and spacing, the columns of papers in a box,
-  and the space between the groups.
-  Pan, zoom, search, **Visible groups** and moving the selected paper to another folder work as on the Map; a
-  double-click on a folder's name renames it. The boxes keep their places among each other when papers are added or
-  moved; **↻** arranges them anew to fill a 16:9 screen (each time another way).
-- **Connections**: one card per paper, a line when one cites the other; papers that cite each other gather in clusters.
-  Drag to pan, wheel to zoom, hover a card to highlight its links.
+  caption: the year as two digits (unless the conference tag is shown), then the title, on one line (a long one ends in "…"), smaller in very wide cells. The folders keep the same places either way.
 
 The library folder is meant to be read by people too: folders are real folders, and every PDF is named after the
 paper's title (renamed once the title is read from the PDF):

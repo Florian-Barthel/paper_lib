@@ -15,7 +15,7 @@ const FMAP = {
   // (G, tileLine, tileAspect, pad and inset follow Appearance: see appearApply)
   G: 22,              // the room around a card in its cell: the space between two cards (and, half of it, to a folder's border)
   tileLine: 2,        // Tiles: the line between cells
-  tileFont: [12, 22], // Tiles: the caption's font size, smallest and largest (13 % of the cell's height between)
+  tileFont: [12, 26], // Tiles: the caption's font size, smallest and largest (18 % of the cell's height between)
   tileAspect: 2,      // Tiles: the usual teaser shape (width / height; the median of the library), for the columns
   pad: 0.25,          // the room between a folder's border and its cells, sideways, in cells (Appearance: padding inside folders)
   padY: 0.25,         // the same room above and below, in rows: as many px as sideways
@@ -396,16 +396,29 @@ function fmapCompactAll(tops, L) {
   fmapSeparate(shown.map((n) => ({ id: n.id, r: L[n.id], grid: g })));
 }
 
+// the places Organize would give the folders, or null when they are those they have
+function fmapCompacted() {
+  if (FMAP.organized && fmapSame(FMAP.organized, FMAP.layout)) return null;      // (just organized)
+  let L = FMAP.layout;
+  for (let i = 0; i < 6; i++) {                       // (a gap closed can open the way for the next one)
+    const next = JSON.parse(JSON.stringify(L));
+    fmapCompactAll(FMAP.tops, next);
+    FMAP.tops.forEach((n) => fmapFitOwnBoxes(n, next));
+    if (fmapSame(next, L)) break;
+    L = next;
+  }
+  return fmapSame(L, FMAP.layout) ? null : L;
+}
+
 // the Organize button: trims what is on the map now, once (⌘Z puts the folders back)
 function fmapCompactNow() {
   if (LIB.view !== "map" || !FMAP.layout || !FMAP.tops) return;
-  const L = JSON.parse(JSON.stringify(FMAP.layout));
-  fmapCompactAll(FMAP.tops, L);
-  FMAP.tops.forEach((n) => fmapFitOwnBoxes(n, L));
-  if (fmapSame(L, FMAP.layout)) { toast("Nothing to organize.", 1800); return; }
+  const L = fmapCompacted();
+  if (!L) { toast("Nothing to organize.", 1800); return; }
   fmapRemember("organizing the folders", FMAP.layout);
   FMAP.next = L;
   renderFolderMap();
+  FMAP.organized = JSON.parse(JSON.stringify(FMAP.layout));
   toast("Organized. ⌘Z puts the folders back.", 2500);
 }
 
@@ -423,6 +436,59 @@ async function fmapSaveLayout(L) {
   } catch { toast("Could not save the places of the folders.", 3000); }
 }
 
+// a teaser on the Map: without the white of its paper, for the mode shown (Appearance; server.py makes them).
+// v: another number when they are made in another way (teaser_cut.py), so none is taken from the browser's cache
+// From far, the Map shows them small (160 px wide): all of them unpacked at full size would make it halt. big: the
+// papers shown large enough to need the full one (mapSharpen)
+const CUT = { v: 1, small: 160, timer: 0, waiting: new Set(), fresh: new Set(), big: new Set(), sharpTimer: 0 };
+const mapTeaserUrl = (p) => (APPEAR.v.clear ? themedSrc(`${teaserUrl(p)}&cut=1&c=${CUT.v}${CUT.fresh.has(p.key) ? "&r=1" : ""}${CUT.big.has(p.key) ? "" : "&small=1"}`) : teaserUrl(p));
+// once the Map rests: the full images for the papers in the window that are drawn large, the small ones for the rest
+function mapSharpen() {
+  clearTimeout(CUT.sharpTimer);
+  CUT.sharpTimer = setTimeout(() => {
+    const stage = $("#lib-body .map-stage.fmap"), k = MAP.view?.k;
+    if (!stage || !k || !APPEAR.v.clear) return;
+    const win = stage.getBoundingClientRect(), need = CUT.small * 1.1 / (k * (devicePixelRatio || 1));
+    stage.querySelectorAll('.map-card img[src*="cut=1"]').forEach((img) => {
+      const card = img.closest(".map-card"), src = img.getAttribute("src"), key = src.split("/")[3], isSmall = src.includes("&small=1");
+      // (as wide as the whole image is drawn: a wide one that fills its area, cropped, is much wider than its card)
+      const w = img.clientWidth, across = img.naturalWidth ? img.clientHeight * img.naturalWidth / img.naturalHeight : w;
+      const big = (APPEAR.v.fit === "cover" ? Math.max(w, across) : Math.min(w, across)) > need;
+      if (big && isSmall) {
+        const r = card.getBoundingClientRect();
+        if (r.right < win.left || r.left > win.right || r.bottom < win.top || r.top > win.bottom) return;      // when it comes into the window
+      }
+      if (big === !isSmall) return;
+      if (big) CUT.big.add(key); else CUT.big.delete(key);
+      const to = big ? src.replace("&small=1", "") : src.replace("cut=1", "cut=1&small=1"), im = new Image();
+      im.src = to;                                     // (ready before it is put in: no flicker)
+      im.decode().then(() => { if (img.getAttribute("src") === src) img.src = to; }, () => {});
+    });
+  }, 220);
+}
+// the first time, they are made while the Map shows the teasers as they are: each is loaded again once it is there
+function cutWatch() {
+  if (!APPEAR.v.clear || CUT.timer) return;
+  const look = async () => {
+    CUT.timer = 0;
+    let todo;
+    try { todo = (await (await fetch("/api/teaser-cuts")).json()).todo; } catch { return; }
+    if (!todo) return;
+    const left = new Set(todo);
+    todo.forEach((k) => CUT.waiting.add(k));
+    if (!CUT.waiting.size) return;
+    document.querySelectorAll('#lib-body .fmap img[src*="cut=1"]').forEach((img) => {
+      const src = img.getAttribute("src"), key = src.split("/")[3];
+      if (left.has(key) || src.includes("&r=1") || (left.size && !CUT.waiting.has(key))) return;
+      CUT.fresh.add(key);
+      img.src = src.replace("cut=1", "cut=1&r=1");
+    });
+    if (left.size) CUT.timer = setTimeout(look, 2000);
+    else CUT.waiting.clear();
+  };
+  CUT.timer = setTimeout(look, 1500);
+}
+
 // a card of the Map: a paper, or a stack (p.stackId: the newest paper's teaser, the stack's name, the number of papers)
 const fmapStackAttrs = (p) => (p.stackId ? ` stack" data-stack="${esc(p.stackId)}" data-keys="${p.stackPapers.map((x) => esc(x.key)).join(" ")}` : "");
 const fmapTitle = (p) => (p.stackId ? stackName(p.stackId, p.stackPapers) : p.title);
@@ -432,7 +498,7 @@ const fmapTip = (p) => esc(p.stackId ? `${fmapTitle(p)}: a stack of ${p.stackPap
 function fmapCardHtml(p, x, y, card) {
   const named = p.stackId && LIB.data?.stacks?.[p.stackId];
   return `<div class="map-card${p.nopdf ? " nopdf" : ""}${fmapStackAttrs(p)}" data-key="${esc(p.key)}" style="transform:translate(${x}px,${y}px);width:${card.w}px;height:${card.h}px" title="${fmapTip(p)}">
-      <div class="map-teaser">${p.teaser ? `<img src="${teaserUrl(p)}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}${NOPDF_BADGE(p)}</div>
+      <div class="map-teaser">${p.teaser ? `<img src="${mapTeaserUrl(p)}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}${NOPDF_BADGE(p)}</div>
       <div class="lib-title">${named ? "" : venueTag(p) + cardYear(p)}<span class="lib-t">${esc(shortTitle(fmapTitle(p)))}</span></div>
     </div>`;
 }
@@ -444,15 +510,16 @@ function fmapCardHtml(p, x, y, card) {
 function fmapTileCellHtml(p, x, y, w, h, font, capH) {
   const named = p.stackId && LIB.data?.stacks?.[p.stackId];
   return `<div class="map-card tile${p.teaser ? "" : " no-img"}${p.nopdf ? " nopdf" : ""}${fmapStackAttrs(p)}" data-key="${esc(p.key)}" style="transform:translate(${x}px,${y}px);width:${w}px;height:${h}px" title="${fmapTip(p)}">
-      <div class="tile-img">${p.teaser ? `<img src="${teaserUrl(p)}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}${NOPDF_BADGE(p)}</div>
+      <div class="tile-img">${p.teaser ? `<img src="${mapTeaserUrl(p)}" alt="" loading="lazy" draggable="false">` : ""}${fmapBadge(p)}${NOPDF_BADGE(p)}</div>
       <div class="lib-title" style="font-size:${font.toFixed(1)}px;height:${capH.toFixed(1)}px">${named ? "" : venueTag(p) + cardYear(p)}<span class="lib-t">${esc(shortTitle(fmapTitle(p)))}</span></div>
     </div>`;
 }
 
-// the caption of cells this tall: its font size and height
-function fmapTileCaption(ch) {
-  const font = Math.max(FMAP.tileFont[0], Math.min(FMAP.tileFont[1], ch * 0.13)) * APPEAR.v.titleSize / 14;
-  return { font, capH: APPEAR.v.titleLines ? Math.round(font * 1.35 + 6) : 0 };
+// the caption of cells of this size, one line: its font size and height. In cells much wider than high it is smaller
+function fmapTileCaption(cw, ch) {
+  const less = Math.max(0.55, Math.min(1, 1.3 * ch / cw));
+  const font = Math.max(FMAP.tileFont[0], Math.min(FMAP.tileFont[1], ch * 0.18) * less) * APPEAR.v.titleSize / 14;
+  return { font, capH: APPEAR.v.titleLines ? Math.round(font * 1.35 + 5) : 0 };
 }
 
 // papers in a box of W x H: the number of columns that gives the largest images (of the usual teaser
@@ -465,15 +532,15 @@ function fmapTilesHtml(papers, X, Y, W, H) {
     const rows = Math.ceil(n / c);
     const cw = (W - (c - 1) * b) / c, ch = (H - (rows - 1) * b) / rows;
     if (cw <= 0 || ch <= 0) continue;
-    const s = Math.min(cw, (ch - fmapTileCaption(ch).capH) * A);     // the image's width in a cell
+    const s = Math.min(cw, (ch - fmapTileCaption(cw, ch).capH) * A);     // the image's width in a cell
     if (!best || s > best.s + 0.01) best = { c, rows, s, ch };
   }
   if (!best) return "";
-  const { c, rows, ch } = best, { font, capH } = fmapTileCaption(ch);
+  const { c, rows, ch } = best;
   let html = `<div class="fmap-tiles" style="left:${X}px;top:${Y}px;width:${W}px;height:${H}px"></div>`;
   papers.forEach((p, i) => {
     const r = Math.floor(i / c), inRow = r === rows - 1 ? n - r * c : c, k = i - r * c;
-    const cw = (W - (inRow - 1) * b) / inRow;
+    const cw = (W - (inRow - 1) * b) / inRow, { font, capH } = fmapTileCaption(cw, ch);
     html += fmapTileCellHtml(p, X + k * (cw + b), Y + r * (ch + b), cw, ch, font, capH);
   });
   return html;
@@ -484,6 +551,7 @@ function fmapTilesHtml(papers, X, Y, W, H) {
 // between them (never closer than they were); a set that is not one row (one above another) is centred as a
 // whole. Returns how far each is drawn to the right of its place, in cells.
 function fmapSubShifts(node) {
+  if (treeOn()) return {};                           // (they fill it)
   const L = FMAP.layout, out = {}, avail = L[node.id].w - 2 * FMAP.pad;
   const subs = node.subs.filter((s) => L[s.id]).sort((a, b) => L[a.id].y - L[b.id].y);
   // rows: sub-folders whose heights overlap, one after another
@@ -520,7 +588,10 @@ function fmapSubShifts(node) {
 // a folder at cell (ax, ay) (its top-left), drawn inside an element whose top-left is at (ox, oy) px
 function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
   const L = FMAP.layout, P = FMAP.P, r = L[node.id], m = fmapInset(node), g2 = FMAP.G / 2;
-  const left = ax * P.w + m, top = ay * P.h + m, W = r.w * P.w - 2 * m, H = r.h * P.h - 2 * m;
+  // (the papers' box has no border that needs space around it: its rows keep their full height; sideways it is in line
+  // with the sub-folders below it)
+  const mv = node.own ? 0 : m;
+  const left = ax * P.w + m, top = ay * P.h + mv, W = r.w * P.w - 2 * m, H = r.h * P.h - 2 * mv;
   // the cards, in the cells they fill: all of the folder's cells, or (with sub-folders) its box of its own.
   // The cells begin in from the folder's top left (the room around them, the title row).
   const off = fmapOff(node), cx0 = ax + off.x, cy0 = ay + off.y, cols = fmapCols(node, r);
@@ -536,6 +607,7 @@ function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
     const tm = APPEAR.v.tileMargin, y0 = (node.own ? 0 : fmapHead(node) * P.h - m) + tm;
     cards = fmapTilesHtml(node.cards, tm, y0, Math.max(20, W - 2 * tm), Math.max(20, H - y0 - tm));
   }
+  else if (treeOn()) cards = treeCardsHtml(node.cards, off.x * P.w - m, off.y * P.h - mv, (r.w - 2 * off.x) * P.w, (r.h - off.y - (node.own ? 0 : FMAP.padY)) * P.h);
   else cards = node.cards.map((p, i) => fmapCardHtml(p, ...at(cells[i]), card)).join("");
   if (node.own)                                                     // a folder's own papers, in a box of their own
     return `<div class="fmap-folder fmap-ownf" data-folder="${esc(node.id)}" style="left:${left - ox}px;top:${top - oy}px;width:${W}px;height:${H}px;z-index:${r.z || 0}">
@@ -544,16 +616,19 @@ function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
   const shift = fmapSubShifts(node);
   const subs = [...node.subs].sort((a, b) => (L[a.id].z || 0) - (L[b.id].z || 0))
     .map((s) => { const q = L[s.id]; return fmapFolderHtml(s, cx0 + q.x + (shift[s.id] || 0), cy0 + q.y, left, top, "", card); }).join("");
-  // the title row: a bar at its top (dragged to move the folder; its buttons on the right), the name below
+  // the title row: the name in its middle; in Edit mode a bar at its top (dragged to move the folder; its buttons on the right)
   const row = P.h - m, bar = Math.round(row * (node.depth ? 0.24 : 0.22));
   // the name as large as the title allows (a sub-folder's a little smaller); made smaller only when it is
-  // too long for the folder (fmapFitNames). The count and the pencil keep their size.
-  const headH = row - bar, fs = headH * (node.depth ? 0.6 : 0.68) * APPEAR.v.folderName / 100, small = headH * 0.21, pad = Math.max(10, g2 - m + 6);
+  // too long for the folder (fmapFitNames).
+  const headH = row - bar, fs = headH * (node.depth ? 0.6 : 0.68) * APPEAR.v.folderName / 100, pad = Math.max(10, g2 - m + 6);
+  // (with sub-folders, or as Cards, what is in the folder begins lower, in from its edge: the name is in the middle of all the room above)
+  const inset = node.all.length && !node.ownBox ? fmapInset(node.subs[0] || node) : APPEAR.v.tiles ? APPEAR.v.tileMargin : g2;
+  const room = node.all.length || (node.cards.length && !APPEAR.v.tiles) ? Math.max(row, cy0 * P.h - top + inset) : row;
   const acts = node.id ? `<span class="fmap-acts"><button class="fmap-act" data-act="sub" title="New folder inside this one">＋</button><button class="fmap-act" data-act="del" title="Delete this folder (its papers and sub-folders move up one level)">×</button></span>` : "";
-  const empty = !node.papers.length && !node.all.length ? `<div class="fmap-empty" style="left:${off.x * P.w + g2 - m}px;top:${off.y * P.h + g2 - m}px">No papers</div>` : "";
+  const empty = !node.papers.length && !node.all.length ? `<div class="fmap-empty" style="top:${P.h - m}px">${node.id ? removeButton(Math.min((H - row) * 0.3, W * 0.14), node.name) : "No papers"}</div>` : "";
   return `<div class="fmap-folder${node.depth ? " sub" : ""}" data-folder="${esc(node.id)}" style="${tint}left:${left - ox}px;top:${top - oy}px;width:${W}px;height:${H}px;z-index:${r.z || 0}">
-      <div class="fmap-bar" title="Drag to move “${esc(node.label)}”" style="height:${bar}px;font-size:${(bar * 0.5).toFixed(1)}px"><span class="fmap-grip"></span>${acts}</div>
-      <div class="fmap-head" title="${esc(node.label)} · double-click to rename it" style="left:${pad}px;right:${pad}px;top:${bar}px;height:${row - bar}px"><span class="fmap-name" style="font-size:${fs.toFixed(1)}px">${esc(node.name)}</span>${node.id ? `<button class="fmap-act fmap-pen" data-act="rename" title="Rename this folder (on disk too)" style="font-size:${small.toFixed(1)}px">✎</button>` : ""}<span class="fmap-count" style="font-size:${small.toFixed(1)}px">${node.total}</span></div>
+      <div class="fmap-bar" title="${treeOn() ? `Drag onto another folder to put “${esc(node.label)}” in there` : `Drag to move “${esc(node.label)}”`}" style="height:${bar}px;font-size:${(bar * 0.5).toFixed(1)}px"><span class="fmap-grip"></span>${acts}</div>
+      <div class="fmap-head" title="${esc(node.label)} · ${node.total} paper${node.total === 1 ? "" : "s"}${node.id ? " · double-click to rename it" : ""}" style="left:${pad}px;right:${pad}px;top:0;height:${room.toFixed(1)}px"><span class="fmap-name" style="font-size:${fs.toFixed(1)}px">${esc(node.name)}</span></div>
       ${empty}${cards}${subs}
       <div class="fmap-rs" data-rs="rb" title="Drag to resize"></div>
     </div>`;
@@ -563,7 +638,7 @@ function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
 // still too long then, it ends in "…". Layout sizes, so the zoom does not matter.
 function fmapFitNames(roots = null) {
   const names = (roots || [$("#lib-body")]).flatMap((r) => [...r.querySelectorAll(".fmap-name")]);
-  const beside = (n) => [...n.parentElement.children].filter((c) => c !== n).reduce((t, c) => t + c.offsetWidth + 12, 0);
+  const beside = (n) => [...n.parentElement.children].filter((c) => c !== n && c.offsetWidth).reduce((t, c) => t + c.offsetWidth + 12, 0);
   const need = names.map((n) => [n.scrollWidth, n.parentElement.clientWidth - beside(n)]);
   names.forEach((n, i) => {
     const [want, room] = need[i];
@@ -614,17 +689,23 @@ function renderFolderMap() {
     n.subs.push(o);
     nodes.set(id, o);
   }
-  const placed = tops.filter((n) => n.id || n.total);          // Unsorted only when it holds papers
+  // Unsorted only when it holds papers (by size: it keeps its place, too, until the folders are organized)
+  const placed = tops.filter((n) => n.id || n.total || (treeOn() && TREE.plan[""]?.[0]));
   const shown = placed.filter((n) => !LIB.hidden.has(n.id));
   if (!shown.length) {
-    box.innerHTML = `<p class="lib-empty">All folders are hidden. Choose some with <b>Visible groups</b> in the top bar.</p>`;
+    $("#map-organize").hidden = true;
+    box.innerHTML = `<p class="lib-empty">All folders are hidden. Choose some with <b>Visible groups</b> in the menu (top right).</p>`;
     return;
   }
 
-  const L = fmapLayout(placed, P);
+  // the folders by size (libtree.js): their places follow from the papers, and what moves glides there
+  const auto = treeOn(), glide = !TREE.still && (auto || TREE.from === "size") ? treeSnapshot() : null;
+  TREE.from = auto ? "size" : "hand";
+  box.classList.toggle("fmap-auto", auto);
+  const L = auto ? treeLayout(shown, P) : fmapLayout(placed, P);
   FMAP.next = null;
   Object.assign(FMAP, { P, nodes, tops: placed, layout: L });
-  if (!FMAP.dragging && !fmapSame(L, FMAP.kept)) fmapSaveLayout(L);
+  if (!auto && !FMAP.dragging && !fmapSame(L, FMAP.kept)) fmapSaveLayout(L);
   const rs = shown.map((n) => L[n.id]);
   FMAP.bounds = { x0: Math.min(...rs.map((q) => q.x)) * P.w, y0: Math.min(...rs.map((q) => q.y)) * P.h, x1: Math.max(...rs.map((q) => q.x + q.w)) * P.w, y1: Math.max(...rs.map((q) => q.y + q.h)) * P.h };
 
@@ -635,7 +716,7 @@ function renderFolderMap() {
   const under = fmapUnderHtml(shown, tint), html = parts.map((x) => x[1]).join("") + under;
   const world = box.querySelector(".map-stage.fmap .map-world");
   let fresh = null;                                   // the folders drawn anew, when not all of them are
-  if ((FMAP.dragging || FMAP.inPlace) && world) {    // a folder being resized, or let go of: only the folders that changed
+  if (!auto && (FMAP.dragging || FMAP.inPlace) && world) {    // a folder being resized, or let go of: only the folders that changed
     fresh = fmapRedrawChanged(world, parts, under);
   } else {
     MAP.view = MAP.views.map || null;
@@ -643,17 +724,22 @@ function renderFolderMap() {
     box.innerHTML = `<div class="map-stage fmap">
       <div class="map-world">${html}</div>
       ${mapSearchHtml()}
-      <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hidden ? ` (${hidden} hidden)` : ""} · drag to pan, wheel to zoom${LIB.edit ? ` · drag a folder by its top bar to move it, by its bottom-right corner to resize it · ${MOD}Z undoes` : ` · Edit (or hold ${IS_MAC ? "⌘" : "Ctrl"}): move, resize or delete folders`} · drag the selected paper onto a folder (or a paper in it) to move it there, or hold it still over another paper to stack them</div>
+      <div class="map-help">${shown.reduce((t, n) => t + n.total, 0)} papers in ${shown.length} folders${hidden ? ` (${hidden} hidden)` : ""} · drag to pan, wheel to zoom${LIB.edit ? (auto ? ` · drag a folder by its top bar onto another one to put it in there · ${MOD}Z undoes` : ` · drag a folder by its top bar to move it, onto another folder to put it in there, by its bottom-right corner to resize it · ${MOD}Z undoes`) : ` · Edit (or hold ${IS_MAC ? "⌘" : "Ctrl"}): ${auto ? "add, move or delete folders" : "move, resize or delete folders"}`} · drag the selected paper onto a folder (or a paper in it) to move it there, or hold it still over another paper to stack them</div>
       <div class="map-zoom"><button data-z="in" title="Zoom in">+</button><button data-z="fit" title="Show all">⤢</button><button data-z="out" title="Zoom out">−</button><button data-z="pack" title="Arrange all folders anew, packed as tightly as possible">↻</button></div>
     </div>`;
   }
+  if (glide) treeKeepCards(box.querySelector(".map-world"), glide.cards);
   FMAP.drawn = new Map([...parts, ["", under]]);
   fitMapTitles(fresh);
   fmapFitNames(fresh);
   mapApplySearch();
   markPreviewed();
-  if (!MAP.view) mapFit();
+  if (!MAP.view || FMAP.refit || (auto && treeFitted())) mapFit();
   else mapApplyView();
+  FMAP.refit = false;
+  if (glide) treeGlide(glide);
+  if (!FMAP.dragging) treeOffer();
+  cutWatch();
 }
 
 // While a folder is resized, the map is drawn at every step (and once more when it is let go of): only the top folders whose drawing changed
@@ -702,7 +788,7 @@ function fmapMorph(a, b) {
   ac.forEach((c, i) => fmapMorph(c, bc[i]));
 }
 
-// the search box of the Map and the Mindmap
+// the search box of the Map
 const mapSearchHtml = () => `<label class="map-search" title="Search the whole library: title, authors, conference and abstract (${MOD}F). Cards that do not match are hidden.">
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <input id="map-q" type="search" placeholder="Search title, authors, abstract…" autocomplete="off" spellcheck="false" value="${esc(FL.q)}">
@@ -725,7 +811,6 @@ function mapApplySearch() {
     if (hit) found++;
   });
   stage.querySelectorAll(".fmap-folder").forEach((f) => f.classList.toggle("nohit", on && !f.querySelector(".map-card:not(.nomatch)")));
-  if (stage.classList.contains("mind")) mindApplySearch(stage);
   const n = $("#map-q-n");
   if (n) {
     const pending = on && FL.hits && FL.hits.q === FL.q.trim() ? FL.hits.pending : 0;
@@ -775,18 +860,37 @@ function fmapUnderHtml(shown, tint) {
 // Map: folders are made, renamed and deleted here too, with the buttons on a folder's title (shown
 // while the pointer is on it); a double click on its name renames it as well. A new folder appears in
 // the middle of what is in view, a new sub-folder below what is in its folder; both are named at once.
+// an empty folder has a large button in its middle that removes it. Nothing is lost with it, so
+// it does not ask first; ⌘Z, or Undo in the message, makes the folder again
+const removeButton = (px, name) => `<button class="fmap-act fmap-remove" data-act="remove" title="“${esc(name)}” is empty: remove it (on disk too)" style="font-size:${px.toFixed(1)}px">Remove</button>`;
+async function removeEmptyFolder(id) {
+  const f = LIB.data.folders.find((x) => x.id === id);
+  if (!f) return;
+  const layout = FMAP.layout, colour = LIB.data.colors?.[id];
+  let d;
+  try { d = await folderCall(`${folderUrl(id)}?empty=true`, "DELETE"); } catch (e) { toast(e.message, 4000); renderLibrary(); return; }
+  if (!d.removed) { toast(`The folder “${f.name}” still has other files in it, so it was kept on disk.`, 5000); return; }
+  fmapRemember(`removing “${f.name}”`, layout, async () => {
+    await folderCall("/api/library-folders", "POST", { name: f.name, ...(f.parent ? { parent: f.parent } : {}) });
+    if (Number.isInteger(colour)) await folderCall("/api/library-colors", "PUT", { colors: { ...LIB.data.colors, [id]: colour } });
+  });
+  const mine = FMAP.undo[FMAP.undo.length - 1];
+  await renderLibrary();
+  toastUndo(`The empty folder “${f.name}” is removed.`, mine);
+}
+
 async function fmapNewFolder(parent = "") {
   const layout = FMAP.layout;
   let id;
   try { ({ id } = await folderCall("/api/library-folders", "POST", { name: "New folder", ...(parent ? { parent } : {}) })); } catch (e) { toast(e.message, 4000); return; }
   const stage = $("#lib-body .map-stage");
-  if (!parent && LIB.view === "map" && stage && MAP.view && FMAP.P) {
+  if (!parent && LIB.view === "map" && !treeOn() && stage && MAP.view && FMAP.P) {
     const k = MAP.view.k;
     const wx = (stage.clientWidth / 2 - MAP.view.x) / k, wy = (stage.clientHeight / 2 - MAP.view.y) / k;
     FMAP.spawn = { [id]: { x: Math.round(wx / FMAP.P.w) - 1, y: Math.round(wy / FMAP.P.h) - 1 } };
   }
   await renderLibrary();
-  if (LIB.view === "mindmap") mindShowFolder(id);
+  if (LIB.view === "map" && treeOn()) treeShowFolder(id);
   // undone: the folder deleted again (by then empty again: what was put in it later is undone first)
   const remember = (final) => fmapRemember("making the folder", layout, () => folderCall(folderUrl(final), "DELETE"));
   if (!fmapRename(id, remember)) remember(id);
@@ -803,22 +907,30 @@ function fmapRename(id, made = null) {
   Object.assign(inp, { className: "fmap-rename", value: was, maxLength: 80 });
   inp.style.fontSize = name.style.fontSize;
   name.replaceWith(inp);
-  inp.focus();
+  inp.focus({ preventScroll: true });
   inp.select();
   let done = false;
   const finish = async (save) => {
     if (done) return;
     done = true;
     const v = inp.value.trim();
-    inp.blur();
+    // the new name shows at once: renaming the folder on disk and reading the library again take a moment
+    const head = inp.parentElement;
+    if (save && v) name.textContent = v;
+    inp.replaceWith(name);
+    if (head) fmapFitNames([head]);
     let now = id;
     if (save && v && v !== was) {
       try { now = (await folderCall(folderUrl(id), "PATCH", { name: v })).id || id; } catch (e) { toast(e.message, 4000); }
     }
+    // (what is drawn is that folder from now on, so it stays or glides instead of appearing anew)
+    if (now !== id) for (const f of document.querySelectorAll("#lib-body .fmap-folder")) {
+      const of = f.dataset.folder;
+      if (of === id || of.startsWith(id + "/")) f.dataset.folder = now + of.slice(id.length);
+    }
     if (made) made(now);
     else if (now !== id) fmapRemember("renaming the folder", layout, () => folderCall(folderUrl(now), "PATCH", { name: was }));
     await renderLibrary();
-    if (now !== id && LIB.view === "mindmap") mindShowFolder(now, true);      // (its place follows its name)
   };
   inp.addEventListener("keydown", (e) => {
     e.stopPropagation();
@@ -840,9 +952,9 @@ function fmapSetupFolders(box) {
     const b = e.target.closest?.(".fmap-act");
     if (!b || !isCanvasView()) return;
     const id = b.closest(".fmap-folder").dataset.folder;
-    if (b.dataset.act === "rename") fmapRename(id);
-    else if (b.dataset.act === "sub") fmapNewFolder(id);
+    if (b.dataset.act === "sub") fmapNewFolder(id);
     else if (b.dataset.act === "del") deleteFolderAsk(id);
+    else if (b.dataset.act === "remove") { b.disabled = true; removeEmptyFolder(id).finally(() => { b.disabled = false; }); }
   });
   // (the map holds the pointer while it is pressed, so the double click comes from the map itself: what
   // was clicked is what is under the pointer)
@@ -862,19 +974,20 @@ function fmapPackAnew() {
 }
 
 // ⌘Z (Ctrl+Z) on the Map undoes the last change made there: a folder moved or resized, the folders
-// arranged anew, a paper (or stack) moved to another folder or stacked, a folder made or renamed.
+// arranged anew, a paper (or stack) moved to another folder or stacked, a folder made, renamed or moved into another.
 // (Deleting a folder is asked first instead.) Each change keeps the places of the folders from before,
 // and how to undo what it changed in the library.
 FMAP.undo = [];
 function fmapRemember(what, layout, revert = null) {
-  FMAP.undo.push({ what, layout: layout ? JSON.parse(JSON.stringify(layout)) : null, revert });
+  FMAP.undo.push({ what, layout: layout && !treeOn() ? JSON.parse(JSON.stringify(layout)) : null, revert });
   if (FMAP.undo.length > 50) FMAP.undo.shift();
 }
 async function fmapUndo() {
-  const u = FMAP.undo.pop();
+  let u = FMAP.undo.pop();
+  while (u && !u.revert && treeOn()) u = FMAP.undo.pop();      // (places given by hand do not show now)
   if (!u) { toast("Nothing to undo.", 1500); return; }
   try { if (u.revert) await u.revert(); } catch (e) { toast(`Could not undo ${u.what}: ${e.message}`, 4000); }
-  if (u.layout) FMAP.next = u.layout;
+  if (u.layout && !treeOn()) FMAP.next = u.layout;
   await renderLibrary();
   if (LIB.previewKey && !LIB.previewStack && $("#panel").classList.contains("open")) previewLibraryPaper(LIB.previewKey);
   toast(`Undone: ${u.what}.`, 1800);
@@ -978,7 +1091,7 @@ function fmapCardAt(x, y, except) {
 function fmapCarryMove(d, e) {
   if (!d.ghost) {
     const r = d.card.getBoundingClientRect();
-    d.dx = e.clientX - r.left; d.dy = e.clientY - r.top;
+    d.dx = d.x - r.left; d.dy = d.y - r.top;            // (held where it was taken)
     d.ghost = d.card.cloneNode(true);
     d.ghost.classList.add("fmap-ghost");
     d.ghost.style.transform = `scale(${MAP.view.k})`;
@@ -1020,6 +1133,7 @@ function fmapCarryMove(d, e) {
 async function fmapCarryEnd(d) {
   clearTimeout(d.holdTimer);
   d.over?.classList.remove("stack-drop", "stack-wait");
+  FMAP.dropped = d.ghost && d.target ? { key: d.card.dataset.key, at: d.ghost.getBoundingClientRect() } : null;
   d.ghost?.remove();
   d.card.classList.remove("carried");
   $("#lib-body .map-stage")?.classList.remove("carrying");
@@ -1087,6 +1201,23 @@ async function fmapCarryEnd(d) {
 // by whole cells. While moved, it follows the pointer and an outline shows the cells it lands on; while
 // resized, it is drawn at its new size (never smaller than what is in it needs). Nothing else moves out
 // of its way: folders may overlap, and the one moved last is on top.
+// a folder dragged over another one (the pointer is on it; that it only covers a part of it is not enough) can go
+// into it: that one is marked, and when released there it is asked how. Not the folder it is in, and not one the
+// pointer was on already when the drag began (folders may overlap) until it has left it.
+function fmapDropInto(d, x, y) {
+  const node = FMAP.nodes.get(d.folder.dataset.folder);
+  let f = node.own || !node.id ? null : fmapFolderAt(x, y);
+  if (d.from === undefined) d.from = fmapFolderAt(d.x, d.y);
+  if (f !== d.from) d.from = null;
+  if (f && (f === d.from || !f.dataset.folder || !canMoveFolder(node.id, f.dataset.folder))) f = null;
+  if (f !== d.into) {
+    d.into?.classList.remove("drop");
+    f?.classList.add("drop");
+    d.into = f;
+  }
+  if (d.slot) d.slot.hidden = !!f;
+}
+
 function fmapArrangeMove(d, e) {
   const id = d.folder.dataset.folder, node = FMAP.nodes.get(id), P = FMAP.P;
   if (!d.base) {
@@ -1100,6 +1231,9 @@ function fmapArrangeMove(d, e) {
   if (d.mode === "move") {
     d.folder.classList.add("lifted");
     d.folder.style.transform = `translate(${dx}px,${dy}px)`;
+    d.at = { x: e.clientX, y: e.clientY };           // (looked up once a frame: the pointer can move more often)
+    if (!d.rafInto) d.rafInto = requestAnimationFrame(() => { d.rafInto = 0; fmapDropInto(d, d.at.x, d.at.y); });
+    if (treeOn()) return;                            // (by size: only onto another folder, it has no place of its own)
     let x = s.x + cx, y = s.y + cy;
     if (up) {                                       // (inside its folder)
       x = Math.max(0, Math.min(x, up.w - 2 * FMAP.pad - s.w)); y = Math.max(0, y);
@@ -1152,10 +1286,22 @@ function fmapResizeStep(d, e) {
   d.folder = $(`#lib-body .fmap-folder[data-folder="${CSS.escape(id)}"]`) || d.folder;
 }
 
-function fmapArrangeEnd(d, cancel = false) {
+function fmapArrangeEnd(d, cancel = false, ask = false) {
   if (d.raf) { cancelAnimationFrame(d.raf); d.raf = 0; if (!cancel) fmapResizeStep(d, d.pending); }   // the last step, not drawn yet
+  if (d.rafInto) { cancelAnimationFrame(d.rafInto); d.rafInto = 0; }
+  if (d.mode === "move" && d.at) fmapDropInto(d, d.at.x, d.at.y);      // where it is released
+  const into = d.into?.dataset.folder;
+  d.into?.classList.remove("drop");
   $("#lib-body .map-stage")?.classList.remove("arranging");
   d.slot?.remove();
+  if (treeOn()) {                                     // by size: back to its place, gliding
+    const from = d.folder.style.transform;
+    d.folder.classList.remove("lifted");
+    d.folder.style.transform = "";
+    if (from) d.folder.animate([{ transform: from, zIndex: 5 }, { transform: "translate(0,0)", zIndex: 5 }], { duration: 350, easing: "ease-out" });
+    if (ask && into) dropFolderAsk(d.folder.dataset.folder, into, null);
+    return;
+  }
   d.folder.classList.remove("lifted");                // (kept as it is when it is put back where it was)
   d.folder.style.transform = "";
   FMAP.dragging = false;
@@ -1167,7 +1313,10 @@ function fmapArrangeEnd(d, cancel = false) {
     if (d.mode === "move" && d.to) Object.assign(r, d.to);
     if (d.mode !== "move" && d.size) Object.assign(r, d.size);
     const was = d.base[id];
-    if (["x", "y", "w", "h"].some((f) => r[f] !== was[f])) fmapRemember(d.mode === "move" ? "moving the folder" : "resizing the folder", d.base);
+    if (["x", "y", "w", "h"].some((f) => r[f] !== was[f])) {
+      fmapRemember(d.mode === "move" ? "moving the folder" : "resizing the folder", d.base);
+      FMAP.undo[FMAP.undo.length - 1].dragged = d.base;
+    }
     // on top of the others around it
     const others = (node.up ? node.up.all : FMAP.tops).filter((n) => n.id !== id).map((n) => L[n.id]?.z || 0);
     const z = Math.max(0, ...others);
@@ -1176,4 +1325,5 @@ function fmapArrangeEnd(d, cancel = false) {
   FMAP.next = L;
   FMAP.inPlace = true;
   try { renderFolderMap(); } finally { FMAP.inPlace = false; }
+  if (ask && into) dropFolderAsk(id, into, d.base);
 }

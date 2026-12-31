@@ -29,7 +29,6 @@ const state = {
   // reader | notes | review. A paper always opens in the reader; only reloading the page keeps the view it was in
   mode: (() => { try { return sessionStorage.getItem("paper-map-mode") || "reader"; } catch { return "reader"; } })(),
   selected: null, pollTimer: null,
-  trail: [],              // papers you came from (cited papers opened from a card): {jobId, title, scroll, mode}
   restoreScroll: null,    // reader scroll position to restore once a paper is shown again
   opening: null,
 };
@@ -173,13 +172,7 @@ function resetPaper() {
 }
 
 // ------------------------------------------------------------------ reading cited papers
-// A cited paper opens in the reader (its PDF is fetched by the server); the trail remembers where you
-// came from, for the Back button and the browser's back button.
-function rememberHere() {
-  if (state.jobId && state.paper)
-    state.trail.push({ jobId: state.jobId, title: state.paper.title || "", scroll: $("#reader").scrollTop, mode: state.mode });
-}
-
+// A cited paper opens in the reader (its PDF is fetched by the server); Back (nav.js) returns to where you were.
 async function openPaper(idx) {
   const r = state.refs.get(idx);
   if (!r || state.opening != null) return;
@@ -193,7 +186,6 @@ async function openPaper(idx) {
     if (!res.ok) throw new Error(data.detail || res.statusText);
     if (jobId !== state.jobId) return;           // another paper was opened meanwhile
     toast("");
-    rememberHere();
     goToJob(data.id, r.display.title || "");
   } catch (e) {
     toast(e.message, 4000);
@@ -203,27 +195,15 @@ async function openPaper(idx) {
   }
 }
 
-function goToJob(id, title, mode = "reader") {
+function goToJob(id, title) {
+  NAV.leave();
   resetPaper();
-  if (mode === "reader") setMode(mode); else state.mode = mode;      // (the others are drawn once the paper is there)
+  setMode("reader");
   $("#empty").hidden = true;
   $("#paper-info").hidden = false;
   $("#paper-title").textContent = title;
-  location.hash = "job=" + id;
+  if (location.hash !== "#job=" + id) { location.hash = "job=" + id; NAV.arrive(); }
   loadJob(id);
-}
-
-function goBack() {
-  const prev = state.trail.pop();
-  if (!prev) return;
-  state.restoreScroll = prev.scroll;
-  goToJob(prev.jobId, prev.title, prev.mode);       // back to the view you left it in
-}
-
-function updateBack() {
-  const prev = state.trail.at(-1);
-  $("#btn-back").hidden = !prev;
-  if (prev) $("#btn-back").title = "Back to " + (prev.title || "the previous paper");
 }
 
 let toastTimer = null;
@@ -235,7 +215,6 @@ function toast(msg, ms = 0) {
 }
 
 async function loadJob(id) {
-  updateBack();
   state.jobId = id;
   setProgress("Parsing PDF…", 0);
   poll();
@@ -697,7 +676,6 @@ function focusSection(secId, idx) {
 
 // ------------------------------------------------------------------ wiring
 function setupControls() {
-  $("#btn-back").onclick = goBack;
   $("#btn-save-paper").onclick = savePaper;
   $("#btn-close-start").onclick = closeStart;
   // clicking the dimmed backdrop (not the card) goes back to the paper
@@ -761,28 +739,31 @@ setupCitedBy();
 setupReading();
 setupAllNotes();
 setupNoPdf();
+setupZotero();
 setupStart();
+setupNav();
 setupIdeas();
 loadNotePrefs();
-// the address says what is shown: nothing or #start (the start page), #library, #notes (all notes), #ideas, #nopdf (papers without a PDF), #settings, or
+// the address says what is shown: nothing or #start (the start page: when the app is launched), #history (the papers visited last), #library, #notes (all notes), #ideas, #nopdf (papers without a PDF), #settings, or
 // #job=<id> (a paper)
 function loadFromHash() {
+  NAV.leave();
+  const step = NAV.arrive();                     // (gone back or forward to: how it was left)
   const page = location.hash.replace(/^#/, "");
-  if (["start", "library", "notes", "ideas", "settings", "nopdf"].includes(page)) { showPage(page); return; }
+  if (page in PAGES) { showPage(page); return; }
+  if (!page && state.jobId) { showPage("start"); return; }
   showPage(null);
   const m = location.hash.match(/job=(\w+)/);
   if (!m) return;
   if (m[1] === state.jobId) return;
-  const prev = state.trail.at(-1);
-  if (!loadFromHash.first) state.mode = "reader";        // (the page itself being loaded: the view it was in)
-  if (prev && prev.jobId === m[1]) {           // the browser's back button
-    state.trail.pop();
-    state.mode = prev.mode;
-    state.restoreScroll = prev.scroll;
-  }
   resetPaper();
+  if (!loadFromHash.first) {                     // (the page itself being loaded: the view it was in)
+    if ((step?.mode || "reader") === "reader") setMode("reader"); else state.mode = step.mode;      // (the others are drawn once the paper is there)
+    state.restoreScroll = step?.scroll ?? null;
+  }
   $("#empty").hidden = true;
   $("#paper-info").hidden = false;
+  $("#paper-title").textContent = step?.title || "";
   loadJob(m[1]);
 }
 addEventListener("hashchange", loadFromHash);

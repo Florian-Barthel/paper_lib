@@ -1,32 +1,28 @@
-// Appearance: a panel at the side (the Appearance button on the Map and the Mindmap) with how that view looks. The Mindmap:
-// its cards' shape, width, spacing and columns. The Map: cards or
+// Appearance: a panel at the side (the Appearance button on the Map) with how the Map looks: cards or
 // tiles, the cards' size and the room between them, the titles, the teasers' shape, the folders' room.
 // Every change shows at once; the settings are kept in the library folder (so another computer has
 // them too). Uses the globals of app.js, library.js and libfolders.js.
 "use strict";
 
 const APPEAR_DEFAULTS = {
-  tiles: false,         // each folder's papers as one grid of image cells instead of cards
-  cardW: 170,           // a card's width (px); its height follows from the teaser's shape and the title
-  cardGap: 22,          // the space between two cards (px)
+  tiles: true,          // each folder's papers as one grid of image cells instead of cards
+  cardW: 126,           // a card's width (px); its height follows from the teaser's shape and the title
+  cardGap: 6,           // the space between two cards (px)
   titleSize: 14,        // the title's font size (px; the tiles' captions grow and shrink with it)
   titleLines: 1,        // the lines of a card's title: 0 (none), 1 or 2
   year: true,           // the year ('24) in front of a title (when no conference tag shows it)
-  aspect: 2,            // the teaser's shape: width / height
-  fit: "contain",       // the teaser image: whole ("contain") or filling its area, cropped ("cover")
-  radius: 9,            // the cards' rounded corners (px)
-  shadow: true,         // the cards' shadow
-  folderPad: 0.25,      // the room inside a folder, around its cards (in cards: a quarter of one)
-  folderMargin: 2,      // the space around a folder: its border drawn in from its box (px)
+  aspect: 1.6,          // the teaser's shape: width / height
+  fit: "cover",         // the teaser image: whole ("contain") or filling its area, cropped ("cover")
+  clear: true,          // the teasers without the white of their paper (teaser_cut.py)
+  radius: 5,            // the cards' rounded corners (px)
+  shadow: false,        // the cards' shadow
+  folderPad: 0.1,       // the room inside a folder, around its cards (in cards: a tenth of one)
+  folderMargin: 25,     // the space around a folder: its border drawn in from its box (px)
+  folderShadow: 0,      // the shadow under folders and sub-folders: how far it reaches (px); 0: none
+  arrange: "size",      // the folders' places: by size, without gaps ("size": libtree.js), or as put by hand ("hand")
   folderName: 100,      // the folder names' size (% of the largest that fits)
-  tileGap: 2,           // Tiles: the lines between the cells (px)
-  tileMargin: 16,       // Tiles: the margin between the grid and its folder's border (px)
-  mindTitle: 80,        // Mindmap: a title's largest font size (px); 80 (MIND_FILL): as large as its card allows
-  mindRatio: 5,         // Mindmap: a card's width in heights (5: a card of 1 : 5)
-  mindW: 400,           // Mindmap: a card's width (px); its text and height follow
-  mindGap: 12,          // Mindmap: the space between two cards (px)
-  mindApart: 340,       // Mindmap: the space between two main folders with all around them (px, with cards of 400 : 133)
-  mindCols: 0,          // Mindmap: the columns of cards in a folder; 0: more for a folder with many papers
+  tileGap: 10,          // Tiles: the lines between the cells (px)
+  tileMargin: 0,        // Tiles: the margin between the grid and its folder's border (px)
 };
 
 // the panel's rows: a heading ({ h }), a slider ({ min, max, step }), a choice ({ seg }) or a switch ({ toggle })
@@ -44,6 +40,7 @@ const APPEAR_ROWS = [
   { key: "aspect", label: "Teaser shape", min: 0.75, max: 3, step: 0.05, fmt: (v) => `${+v.toFixed(2)} : 1`,
     presets: [[1, "1:1"], [4 / 3, "4:3"], [1.6, "16:10"], [2, "2:1"], [3, "3:1"]], tip: "Width to height of the teaser images (also the columns of Tiles)" },
   { key: "fit", label: "Teaser image", seg: [["contain", "Whole image"], ["cover", "Fill (cropped)"]] },
+  { key: "clear", label: "Remove white background", toggle: true, tip: "The white of the paper around and between the parts of a teaser is taken away. In dark mode, its black text and lines are shown light" },
   { h: "Cards" },
   { key: "radius", label: "Rounded corners", min: 0, max: 24, step: 1, unit: "px" },
   { key: "shadow", label: "Card shadow", toggle: true },
@@ -51,28 +48,15 @@ const APPEAR_ROWS = [
   { key: "tileGap", label: "Lines between tiles", min: 0, max: 24, step: 1, unit: "px" },
   { key: "tileMargin", label: "Margin around the tiles", min: 0, max: 120, step: 1, unit: "px", tip: "Between the grid of tiles and its folder's border" },
   { h: "Folders" },
+  { key: "arrange", label: "Folder places", seg: [["size", "By size"], ["hand", "By hand"]], tip: "By size: the largest folder at the top left, the smallest at the bottom right, without gaps. By hand: where you put them (kept while they are by size)" },
   { key: "folderPad", label: "Padding inside folders", min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)} % of a card`,
     tip: "The room between a folder's border and its cards and sub-folders. Folders grow to keep their papers." },
   { key: "folderMargin", label: "Space around folders", min: 0, max: 40, step: 1, unit: "px", tip: "Each folder's border drawn this far in from its place, so folders side by side stand apart" },
+  { key: "folderShadow", label: "Folder shadow", min: 0, max: 60, step: 2, fmt: (v) => (v ? `${v} px` : "Off"),
+    tip: "A shadow under every folder and sub-folder: how far it reaches. It shows best with some space around the folders" },
   { key: "folderName", label: "Folder name size", min: 30, max: 100, step: 5, unit: "%" },
 ];
 
-// those of the Mindmap
-const MIND_FILL = 80;
-const MIND_ROWS = [
-  { h: "Papers" },
-  { key: "mindRatio", label: "Card shape (height : width)", min: 3, max: 10, step: 0.25, fmt: (v) => `1 : ${+v.toFixed(2)}`,
-    presets: [[3, "1:3"], [4, "1:4"], [5, "1:5"], [6, "1:6"], [8, "1:8"]], tip: "How flat the cards are" },
-  { key: "mindTitle", label: "Title size", min: 8, max: MIND_FILL, step: 1, fmt: (v) => (v >= MIND_FILL ? "fills the card" : `up to ${v} px`),
-    presets: [[16, "16"], [24, "24"], [32, "32"], [48, "48"], [MIND_FILL, "Fill"]], tip: "Every title is as large as its card allows, but no larger than this. A smaller size makes the titles more alike and shows more of the long ones, which are cut off after two lines" },
-  { key: "mindW", label: "Card width", min: 200, max: 700, step: 10, unit: "px", tip: "The width of a card" },
-  { key: "mindGap", label: "Space between cards", min: 0, max: 40, step: 1, unit: "px" },
-  { key: "fit", label: "Teaser image", seg: [["contain", "Whole image"], ["cover", "Fill (cropped)"]], tip: "Also on the Map" },
-  { h: "Folders" },
-  { key: "mindApart", label: "Space between groups", min: 120, max: 1000, step: 20, unit: "px", tip: "The least room between a main folder with its sub-folders and the next one" },
-  { key: "mindCols", label: "Columns of papers", seg: [[0, "Auto"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]], tip: "The columns of papers in a folder's box. Auto: more for a folder with many papers" },
-];
-const appearRows = () => (LIB.view === "mindmap" ? MIND_ROWS : APPEAR_ROWS);
 
 const APPEAR = {
   v: { ...APPEAR_DEFAULTS },
@@ -88,7 +72,7 @@ const APPEAR = {
 function appearClean(v) {
   const out = { ...APPEAR_DEFAULTS };
   for (const [k, d] of Object.entries(APPEAR_DEFAULTS)) {
-    const x = v?.[k], row = [...APPEAR_ROWS, ...MIND_ROWS].find((r) => r.key === k);
+    const x = v?.[k], row = APPEAR_ROWS.find((r) => r.key === k);
     if (typeof d === "number" && typeof x === "number" && isFinite(x)) out[k] = row?.min != null ? Math.min(row.max, Math.max(row.min, x)) : x;
     else if (row?.seg && row.seg.some(([val]) => val === x)) out[k] = x;
     else if (typeof d === "boolean" && typeof x === "boolean") out[k] = x;
@@ -103,7 +87,7 @@ function appearLoad(data) {
   APPEAR.root = data.root;
   if (first && APPEAR.set) return;
   const kept = { ...(data.appearance || {}) };
-  if (!("tiles" in kept)) { try { kept.tiles = localStorage.getItem("paper-map-lib-tiles") === "on"; } catch { /* private */ } }
+  if (!("tiles" in kept)) { try { const was = localStorage.getItem("paper-map-lib-tiles"); if (was) kept.tiles = was === "on"; } catch { /* private */ } }
   APPEAR.v = appearClean(kept);
   appearApply(false);
   appearPaintPanel();
@@ -122,10 +106,13 @@ function appearApply(redraw = true) {
   box.classList.toggle("t2", v.titleLines === 2);
   box.classList.toggle("no-year", !v.year);
   box.classList.toggle("no-shadow", !v.shadow);
+  box.classList.toggle("clear", v.clear);
+  box.classList.toggle("folder-shadow", v.folderShadow > 0);
+  box.style.setProperty("--folder-shadow", v.folderShadow + "px");
   if (!redraw || LIB.page !== "library" || !LIB.data) return;
-  if (LIB.view === "mindmap") mindRestyle();
   if (LIB.view !== "map") return;
-  if (!APPEAR.base || FMAP.kept !== APPEAR.mine) APPEAR.base = JSON.parse(JSON.stringify(FMAP.kept || {}));
+  if (!FMAP.kept) APPEAR.base = null;                 // (not by hand yet in this window: the places the library keeps)
+  else if (!APPEAR.base || FMAP.kept !== APPEAR.mine) APPEAR.base = JSON.parse(JSON.stringify(FMAP.kept));
   // the point in the middle of the window stays there (the map grows or shrinks around it)
   const stage = $("#lib-body .map-stage.fmap"), view = MAP.views.map, P0 = FMAP.P;
   if (stage && view && P0) {
@@ -133,8 +120,13 @@ function appearApply(redraw = true) {
     view.x = W - (W - view.x) * P1.w / P0.w;
     view.y = H - (H - view.y) * P1.h / P0.h;
   }
-  FMAP.next = JSON.parse(JSON.stringify(APPEAR.base));
-  renderFolderMap();
+  FMAP.next = APPEAR.base && !treeOn() ? JSON.parse(JSON.stringify(APPEAR.base)) : null;
+  // (a slider being moved is drawn step by step: gliding would only lag behind it)
+  const t = performance.now();
+  TREE.still = t - (APPEAR.last || -1e9) < 400;
+  if (TREE.still) TREE.places = null;
+  try { renderFolderMap(); } finally { TREE.still = false; }
+  APPEAR.last = performance.now();
   APPEAR.mine = FMAP.kept;
 }
 
@@ -143,10 +135,12 @@ function appearSet(key, val) {
   if (key === "venues") { setVenues(val); return; }
   APPEAR.v[key] = val;
   APPEAR.set = true;
+  if (key === "arrange") { FMAP.refit = true; paintCompact(); }
   appearPaintValues();
   if (key === "tiles") try { localStorage.setItem("paper-map-lib-tiles", val ? "on" : "off"); } catch { /* private */ }
   cancelAnimationFrame(APPEAR.frame);
-  APPEAR.frame = requestAnimationFrame(() => appearApply());
+  if (key !== "folderShadow") APPEAR.redraw = true;       // (a shadow moves nothing: the map need not be drawn anew)
+  APPEAR.frame = requestAnimationFrame(() => { const all = APPEAR.redraw; APPEAR.redraw = false; appearApply(all); });
   clearTimeout(APPEAR.saveTimer);
   APPEAR.saveTimer = setTimeout(appearSave, 500);
 }
@@ -163,7 +157,7 @@ const appearValue = (row, v) => (row.fmt ? row.fmt(v) : `${+v.toFixed(1)} ${row.
 
 function appearHtml() {
   const v = APPEAR.v;
-  const rows = appearRows().map((r) => {
+  const rows = APPEAR_ROWS.map((r) => {
     if (r.h) return `<h3 class="ap-h">${esc(r.h)}</h3>`;
     const tip = r.tip ? ` title="${esc(r.tip)}"` : "";
     if (r.toggle) {
@@ -179,9 +173,9 @@ function appearHtml() {
       </div>`;
   }).join("");
   return `<h2 class="p-title">Appearance</h2>
-    <p class="ap-note">How the papers look ${LIB.view === "mindmap" ? "in the Mindmap" : "on the Map"}. Kept in the library folder, so your other computers show them the same.</p>
+    <p class="ap-note">How the papers look on the Map. Kept in the library folder, so your other computers show them the same.</p>
     ${rows}
-    <div class="ap-foot"><button class="btn" id="ap-reset" title="Every setting here back to how it was at first${LIB.view === "mindmap" ? "" : " (Cards or Tiles and the conference tags stay)"}">Reset to defaults</button></div>`;
+    <div class="ap-foot"><button class="btn" id="ap-reset" title="Every setting here back to how it was at first (Cards or Tiles, the folder places and the conference tags stay)">Reset to defaults</button></div>`;
 }
 
 // the panel's controls showing the settings (after a change, or a read of the library)
@@ -189,10 +183,10 @@ function appearPaintValues() {
   const body = $("#panel-body");
   if (!appearShown()) return;
   const v = APPEAR.v;
-  body.querySelectorAll(".ap-val").forEach((el) => { const r = appearRows().find((x) => x.key === el.dataset.v); el.textContent = appearValue(r, v[r.key]); });
+  body.querySelectorAll(".ap-val").forEach((el) => { const r = APPEAR_ROWS.find((x) => x.key === el.dataset.v); el.textContent = appearValue(r, v[r.key]); });
   body.querySelectorAll("input[type=range]").forEach((el) => { if (+el.value !== v[el.dataset.k]) el.value = v[el.dataset.k]; });
   body.querySelectorAll(".ap-seg").forEach((el) => {
-    const r = appearRows().find((x) => x.key === el.dataset.k);
+    const r = APPEAR_ROWS.find((x) => x.key === el.dataset.k);
     el.querySelectorAll("button").forEach((b) => b.classList.toggle("on", r.seg[+b.dataset.i][0] === v[r.key]));
   });
   body.querySelectorAll(".ap-presets button").forEach((b) => b.classList.toggle("on", Math.abs(+b.dataset.p - v[b.parentElement.dataset.k]) < 0.01));
@@ -238,11 +232,11 @@ function setupAppearance() {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.id === "ap-reset") {
-      for (const { key } of appearRows()) if (key in APPEAR_DEFAULTS && key !== "tiles") appearSet(key, APPEAR_DEFAULTS[key]);
+      for (const { key } of APPEAR_ROWS) if (key in APPEAR_DEFAULTS && key !== "tiles" && key !== "arrange") appearSet(key, APPEAR_DEFAULTS[key]);
       return;
     }
     const seg = b.closest(".ap-seg");
-    if (seg) { const r = appearRows().find((x) => x.key === seg.dataset.k); appearSet(r.key, r.seg[+b.dataset.i][0]); return; }
+    if (seg) { const r = APPEAR_ROWS.find((x) => x.key === seg.dataset.k); appearSet(r.key, r.seg[+b.dataset.i][0]); return; }
     const pre = b.closest(".ap-presets");
     if (pre) appearSet(pre.dataset.k, +b.dataset.p);
   });
