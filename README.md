@@ -215,8 +215,8 @@ preview and shows where it is.
   dragged onto another one, to put it in there or to merge the two. **Folder places** in Appearance switches to **By
   hand**: then the folders are where you put them, as described next. Those places are kept while the map is by size.
 - **Map, folders by hand**: all papers on one plane you can pan and zoom, each folder a square of its papers (newest first; tiles, or cards
-  if you choose them in Appearance, each with its teaser image, cropped to 1.6 : 1; below it the year as two digits (when the
-  conference tag, which has the year, is hidden) and the title),
+  if you choose them in Appearance, each with its whole teaser image in a 2 : 1 frame and the title below it; Appearance can
+  put the year or the conference in front of the title),
   sub-folders as squares inside it (a folder's own papers always in its top-left corner, its sub-folders
   after them), the squares packed together. Boxes grow into the space
   next to them, so there are no gaps between them (a box may be a little larger than its papers need). The folders keep their places: adding a paper or

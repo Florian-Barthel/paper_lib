@@ -6,22 +6,22 @@
 
 const APPEAR_DEFAULTS = {
   tiles: true,          // each folder's papers as one grid of image cells instead of cards
-  cardW: 126,           // a card's width (px); its height follows from the teaser's shape and the title
+  cardW: 100,           // a card's width (px); its height follows from the teaser's shape and the title
   cardGap: 6,           // the space between two cards (px)
   titleSize: 14,        // the title's font size (px; the tiles' captions grow and shrink with it)
   titleLines: 1,        // the lines of a card's title: 0 (none), 1 or 2
-  year: true,           // the year ('24) in front of a title (when no conference tag shows it)
-  aspect: 1.6,          // the teaser's shape: width / height
-  fit: "cover",         // the teaser image: whole ("contain") or filling its area, cropped ("cover")
+  year: false,          // the year ('24) in front of a title (when no conference tag shows it)
+  aspect: 2,            // the teaser's shape: width / height
+  fit: "contain",       // the teaser image: whole ("contain") or filling its area, cropped ("cover")
   clear: true,          // the teasers without the white of their paper (teaser_cut.py)
   radius: 5,            // the cards' rounded corners (px)
   shadow: false,        // the cards' shadow
   folderPad: 0.1,       // the room inside a folder, around its cards (in cards: a tenth of one)
   folderMargin: 25,     // the space around a folder: its border drawn in from its box (px)
-  folderShadow: 0,      // the shadow under folders and sub-folders: how far it reaches (px); 0: none
+  folderShadow: 10,     // the shadow under folders and sub-folders: how far it reaches (px); 0: none
   arrange: "size",      // the folders' places: by size, without gaps ("size": libtree.js), or as put by hand ("hand")
   folderName: 100,      // the folder names' size (% of the largest that fits)
-  tileGap: 10,          // Tiles: the lines between the cells (px)
+  tileGap: 3,           // Tiles: the lines between the cells (px)
   tileMargin: 0,        // Tiles: the margin between the grid and its folder's border (px)
 };
 
