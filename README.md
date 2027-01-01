@@ -84,6 +84,30 @@ saved without it. Papers you have already stay where they are, a paper in severa
 and importing again adds only what is new. Tags, web pages and notes that belong to no paper are not imported. Nothing in Zotero is
 changed.
 
+**Using Zotero in parallel?** **Settings > Zotero** keeps both in step while Zotero is open, and catches up on
+what was missed when it is opened again. A paper you add here appears in Zotero, in the collection named like its folder;
+a paper you add in Zotero (its browser button, for example) appears here, in the folder named like its collection. Each
+PDF is saved once, in the library folder: Zotero gets a link to it, which follows when you move or rename the paper here.
+For a paper that came from Zotero, Zotero's own copy goes into its bin once the link is there, and its highlights move to
+the link. It needs Zotero 10 or newer with "Allow other applications on this computer to communicate with Zotero" ticked
+(in Zotero: Settings, Advanced); choose "Always Allow" when Zotero asks. What was in Zotero before is left as it is, and
+your older papers here are only sent if you ask for it. Deleting a paper on one side never deletes it on the other.
+Folders and collections stay in step: move a paper, or
+rename or move a folder, on one side and the other follows (if both changed, the folder here counts). Papers that lay in
+different places when they were first matched stay there until you move them, a paper's other collections in Zotero are left
+alone, and a collection whose folder you removed here stays in Zotero, empty.
+Notes and highlights come from Zotero to here. To share yours with Zotero as well, tick "Notes and highlights, To Zotero"
+under What is synced (off at first): highlights and boxes appear on the same PDF there, and your paper notes as one note,
+"Notes from Paper Lib". Then what you write, change or delete on one side is changed on the other (if both changed the same
+note, yours here counts). A note you delete here goes into Zotero's bin. Highlights can only go to a paper whose PDF in
+Zotero is the same file, and reviews and ideas are not shared.
+Under **What is synced**, new papers, moves, notes and links can be switched off one by one, for each direction, and
+folders can be left out. **Differences** compares the two libraries: papers that are only in one of them, or in different
+folders, different titles, years and venues, and PDFs saved twice. For each paper, or for a whole group, you choose which
+side counts, or leave it as it is. Zotero's database is copied before larger changes there.
+Changed titles, years and venues are not synced by themselves. Group libraries are left out, and Zotero's phone and
+tablet apps can't open linked files.
+
 **Building the app.** `uv run --group desktop python -m paper_map.desktop` runs it as an icon in the menu bar
 (macOS) or tray (Windows, Ubuntu), and the pages open in your default browser; its menu opens them again or quits.
 Where the desktop has no tray (plain GNOME), or with `PAPER_LIB_WINDOW=1`, it runs in a window of its own. And

@@ -761,6 +761,7 @@ async function renderSettings() {
     LIB.settings = s;
     paintNoPdfButton();
     zoteroResume();
+    loadSync();
     renderWelcome(s);
     showVersion(s);
     checkDir();

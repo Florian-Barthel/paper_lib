@@ -41,8 +41,9 @@ NOT_ITEMS = ("attachment", "note", "annotation")
 # without a PDF, only these are papers worth keeping (not web pages, videos, software, ...)
 PAPERS = {"journalArticle", "conferencePaper", "preprint", "bookSection", "book", "thesis", "report", "manuscript"}
 COLOURS = {"#ffd400": "yellow", "#ff6666": "red", "#5fb236": "green", "#2ea8e5": "blue", "#a28ae5": "purple",
-           "#e56eee": "pink", "#f19837": "orange", "#aaaaaa": "gray"}
+           "#e56eee": "pink", "#f19837": "orange", "#aaaaaa": "gray", "#15aabf": "teal"}    # (Zotero itself has no teal)
 HIGHLIGHT, STICKY, IMAGE, INK, UNDERLINE, TEXT = range(1, 7)
+NO_TEXT = ("Highlight", "Marked area")
 
 
 # ---------------------------------------------------------------------------- where Zotero keeps its data
@@ -88,6 +89,12 @@ def data_dir() -> Path | None:
 
 def _text(html: str | None) -> str:
     return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", html or ""))).strip()
+
+
+def _comment(text: str | None) -> str:
+    """What was written on a highlight: plain text with its lines, in which Zotero only knows these four tags."""
+    lines = unescape(re.sub(r"</?(?:b|i|sub|sup)>", "", text or "")).splitlines()
+    return "\n".join(re.sub(r"\s+", " ", x).strip() for x in lines).strip()
 
 
 def _bullets(html: str | None) -> list[str]:
@@ -144,6 +151,24 @@ def read(where: str | Path) -> dict:
             db.close()
 
 
+def _title(f: dict) -> str:
+    return _plain_math(re.sub(r"\$?\s*\^\{?\\circ\}?\s*\$?", "°", _text(f.get("title"))))
+
+
+def describe(f: dict, who: list[tuple[str, str, str]]) -> dict:
+    """What Zotero knows about a paper, as the library keeps it. f: its fields; who: its people
+    (name, last name, role)."""
+    authors = [p for p in who if p[2] == "author"] or who
+    year = re.search(r"(?<!\d)(?:1[89]|20)\d\d(?!\d)", f.get("date") or "")
+    aid = _arxiv(f)
+    where = [f.get(k) for k in ("proceedingsTitle", "conferenceName", "publicationTitle", "bookTitle", "journalAbbreviation")]
+    where = [w for w in where if w]
+    venue = next((v for v in map(venue_from_text, where) if v), None) or (short_venue(where[0]) if where else None)
+    return {"title": _title(f), "authors": [p[0] for p in authors if p[0]], "first_author": authors[0][1] if authors else None,
+            "year": int(year.group()) if year else None, "venue": venue or ("arXiv" if aid else None),
+            "arxiv": aid, "doi": f.get("DOI"), "abstract": _text(f.get("abstractNote")) or None}
+
+
 def _read_db(db: sqlite3.Connection, d: Path) -> dict:
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     bases = [p["baseAttachmentPath"] for p in _prefs() if p.get("baseAttachmentPath")]
@@ -198,7 +223,7 @@ def _read_db(db: sqlite3.Connection, d: Path) -> dict:
             if i in items:
                 marks.setdefault(parent, []).append({
                     "id": "z" + items[i]["key"].lower(), "kind": kind, "quote": (text or "").strip(),
-                    "text": _text(comment), "colour": COLOURS.get((colour or "").lower(), "yellow"),
+                    "text": _comment(comment), "colour": COLOURS.get((colour or "").lower(), "yellow"),
                     "page": page, "position": position, "added": items[i]["added"]})
     files: dict[int, list[dict]] = {}
     for i, parent, mode, kind, path in db.execute(
@@ -218,7 +243,8 @@ def _read_db(db: sqlite3.Connection, d: Path) -> dict:
             continue
         f = fields.get(i, {})
         pdfs = sorted(files.get(i, []), key=lambda a: (a["supp"], a["path"] is None, a["added"]))
-        title = _plain_math(re.sub(r"\$?\s*\^\{?\\circ\}?\s*\$?", "°", _text(f.get("title"))))
+        about = describe(f, people.get(i, []))
+        title, aid = about["title"], about["arxiv"]
         if alone:
             title = re.sub(r"\.pdf$", "", title, flags=re.I)
         if not title or not pdfs and it["type"] not in PAPERS:
@@ -226,19 +252,10 @@ def _read_db(db: sqlite3.Connection, d: Path) -> dict:
             continue
         main = pdfs[0] if pdfs else None
         supp = next((a for a in pdfs[1:] if a["supp"] and a["path"]), None)
-        who = people.get(i, [])
-        authors = [p for p in who if p[2] == "author"] or who
-        year = re.search(r"(?<!\d)(?:1[89]|20)\d\d(?!\d)", f.get("date") or "")
-        aid = _arxiv(f)
-        where = [f.get(k) for k in ("proceedingsTitle", "conferenceName", "publicationTitle", "bookTitle", "journalAbbreviation")]
-        where = [w for w in where if w]
-        venue = next((v for v in map(venue_from_text, where) if v), None) or (short_venue(where[0]) if where else None)
         bullets = [b for n in notes.get(i, []) for b in _bullets(n)
                    if not (aid and re.match(r"\s*Comment:", _text(n)))]    # arXiv's own remark, which Zotero adds as a note
         papers.append({
-            "title": title, "authors": [p[0] for p in authors if p[0]], "first_author": authors[0][1] if authors else None,
-            "year": int(year.group()) if year else None, "venue": venue or ("arXiv" if aid else None),
-            "arxiv": aid, "doi": f.get("DOI"), "abstract": _text(f.get("abstractNote")) or None, "added": it["added"],
+            **about, "title": title, "added": it["added"],
             "collections": member.get(i) or [f"L{it['lib']}" if it["lib"] in groups else LOOSE],
             "pdf": main["path"] if main else None, "supp": supp["path"] if supp else None, "alone": alone,
             "bullets": bullets, "marks": marks.get(main["id"], []) if main else [],
@@ -283,6 +300,17 @@ def overview(where: str | None) -> dict:
 
 # ---------------------------------------------------------------------------- notes and highlights
 
+def _on_page(page) -> pymupdf.Matrix:
+    """From where something is in the PDF's own measure to where it is on the page as it is shown."""
+    turn, by = page.rotation_matrix, page.rotation
+    if by:                                               # (the other matrix forgets the margins cut off a turned page)
+        page.set_rotation(0)
+    m = page.transformation_matrix * turn
+    if by:
+        page.set_rotation(by)
+    return m
+
+
 def _boxes(m: dict, doc) -> list[list[float]]:
     """Where a highlight is, as a note's rects: [page, x0, y0, x1, y1], from the top left of the page (a PDF
     counts from the bottom left)."""
@@ -297,12 +325,27 @@ def _boxes(m: dict, doc) -> list[list[float]]:
     for n, rects in parts:
         if not 0 <= n < len(doc):
             continue
-        page = doc[n]
+        to = _on_page(doc[n])
         for r in rects:
-            b = pymupdf.Rect(r) * page.transformation_matrix * page.rotation_matrix
+            b = pymupdf.Rect(r) * to
             b.normalize()
             out.append([n, *(round(v, 1) for v in b)])
     return out
+
+
+def _position(rects: list, doc) -> dict:
+    """The other way round: where a note's rects are, as Zotero writes it. (At most two pages, one after the other.)"""
+    n = int(rects[0][0])
+
+    def on(k: int) -> list[list[float]]:
+        out = []
+        for _, *r in (r for r in rects if r[0] == k):
+            b = pymupdf.Rect(r) * ~_on_page(doc[k])
+            b.normalize()
+            out.append([round(v, 3) for v in b])
+        return out
+    more = on(n + 1) if n + 1 < len(doc) else []
+    return {"pageIndex": n, "rects": on(n), **({"nextPageRects": more} if more else {})}
 
 
 def _as_notes(marks: list[dict], pdf: bytes) -> tuple[list[dict], list[dict]]:
@@ -321,7 +364,7 @@ def _as_notes(marks: list[dict], pdf: bytes) -> tuple[list[dict], list[dict]]:
                 continue
             area = m["kind"] in (IMAGE, INK)
             n = {"id": m["id"], "rects": rects, "quote": "" if area else m["quote"], "color": m["colour"],
-                 "text": m["text"] or ("Marked area" if area else "Highlight"),       # (a note here has a text)
+                 "text": m["text"] or NO_TEXT[area],       # (a note here has a text)
                  "created": int((m["added"] or time.time()) * 1000)}
             if area:
                 n["box"] = True
@@ -332,7 +375,7 @@ def _as_notes(marks: list[dict], pdf: bytes) -> tuple[list[dict], list[dict]]:
 def _mark_line(m: dict) -> str | None:
     """A highlight as a line of the paper notes."""
     quote = re.sub(r"\s+", " ", m["quote"])
-    said = " – ".join(x for x in (f"“{quote}”" if quote else "", m["text"]) if x)
+    said = " – ".join(x for x in (f"“{quote}”" if quote else "", re.sub(r"\s+", " ", m["text"])) if x)
     return (f"p. {m['page']}: {said}" if m["page"] else said) if said else None
 
 

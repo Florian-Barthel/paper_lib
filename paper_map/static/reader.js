@@ -384,6 +384,7 @@ function loadNotes() {
   flushNotes();                       // a save still waiting goes to its own paper first
   READER.notesJob = state.jobId;
   READER.notes = [];
+  READER.hadNotes = null;
   READER.notesLoaded = fetchNotes();
   return READER.notesLoaded;
 }
@@ -394,6 +395,7 @@ async function fetchNotes() {
     const r = await fetch(`/api/jobs/${job}/notes`);
     const notes = r.ok ? await r.json() : [];
     if (state.jobId !== job) return;
+    READER.hadNotes = new Set(notes.map((n) => n?.id));       // all this page knows of: others stay when it saves
     READER.notes = notes.filter((n) => n && n.rects && n.rects.length && (n.text || "").trim());
   } catch { return; }
   if (readerOn() && READER.built === job) { renderNotes(); layoutReader(); }
@@ -409,7 +411,8 @@ function saveNotes() {
   clearTimeout(noteSaveTimer);
   const keep = READER.notes.filter((n) => !n.draft && n.text.trim())
     .map(({ id, rects, quote, text, created, color, box }) => ({ id, rects, quote, text, created, color, box }));
-  pendingNotes = { job, key: state.paper?.key, keep };
+  for (const n of keep) READER.hadNotes?.add(n.id);
+  pendingNotes = { job, key: state.paper?.key, keep, had: READER.hadNotes ? [...READER.hadNotes] : keep.map((n) => n.id) };
   noteSaveTimer = setTimeout(flushNotes, 400);
 }
 
@@ -418,7 +421,7 @@ function flushNotes() {
   const p = pendingNotes;
   pendingNotes = null;
   if (!p) return Promise.resolve();
-  const sent = fetch(`/api/jobs/${p.job}/notes`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p.keep), keepalive: true })
+  const sent = fetch(`/api/jobs/${p.job}/notes`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ notes: p.keep, had: p.had }), keepalive: true })
     .then(() => { if (p.keep.length && p.job === state.jobId) $("#btn-save-paper").hidden = true; })
     .catch(() => toast("Could not save the notes."));
   noteChannel?.postMessage({ type: "notes", key: p.key, notes: p.keep });     // other tabs with this paper
@@ -430,7 +433,19 @@ addEventListener("pagehide", flushNotes);         // closing or reloading the ta
 // them right away: in the reader, the notes list and the review
 const noteChannel = "BroadcastChannel" in window ? new BroadcastChannel("paper-map") : null;
 
+// notes that came from Zotero while the paper is open (see zotero.js)
+async function refreshNotes() {
+  const job = state.jobId;
+  if (!job || READER.notesJob !== job) return;
+  await flushNotes();
+  const r = await fetch(`/api/jobs/${job}/notes`).catch(() => null);
+  if (!r?.ok) return;
+  const notes = (await r.json()).filter((n) => n && n.rects && n.rects.length && (n.text || "").trim());
+  if (state.jobId === job && !pendingNotes) applyRemoteNotes(notes);
+}
+
 function applyRemoteNotes(remote) {
+  for (const r of remote) READER.hadNotes?.add(r.id);
   const doc = $("#reader-doc");
   const editing = document.activeElement?.closest?.(".r-note")?.dataset.n;   // the note being typed here stays as it is
   const local = new Map(READER.notes.map((n) => [n.id, n]));

@@ -948,6 +948,32 @@ def remove(key: str) -> None:
             shutil.move(str(d), str(trash / "data"))
 
 
+def restore(key: str) -> bool:
+    """A removed paper back out of the trash, with its notes, into the folder it was in. False: it isn't there."""
+    with _lock:
+        base, own = root() / DATA / "trash", paper_dir(key)
+        old = sorted(base.glob(f"{key}-*/data/paper.json"), key=lambda p: p.stat().st_mtime) if base.is_dir() else []
+        if own.exists() or not old:
+            return False
+        trash, d = old[-1].parents[1], _read(old[-1], {})
+        files = {f: trash / Path(d[f]).name for f in ("pdf", "supp_file") if d.get(f)}
+        if not d.get("nopdf") and not ("pdf" in files and files["pdf"].is_file()):
+            return False
+        own.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(trash / "data"), str(own))
+        for f, p in files.items():
+            if p.is_file():
+                to = root() / d[f]
+                to.parent.mkdir(parents=True, exist_ok=True)
+                to = _unique(to)
+                shutil.move(str(p), str(to))
+                d[f] = _rel(to)
+        _save_info(key, d)
+        _invalidate_index()
+        _rmdir(trash)
+        return True
+
+
 # ---------------------------------------------------------------------------- notes and review
 
 def notes(key: str) -> list:
@@ -2322,7 +2348,7 @@ def _merge_waiting(wkey: str, real: str, w: dict) -> None:
     extra = [b for b in general(wkey) if b not in general(real)]
     if extra:
         _write(paper_dir(real) / "general.json", {"bullets": general(real) + extra})
-    for k in ("reading", "stack", "ref_key"):
+    for k in ("reading", "stack", "ref_key", "zotero"):
         if w.get(k) and not r.get(k):
             r[k] = w[k]
     _save_info(real, r)

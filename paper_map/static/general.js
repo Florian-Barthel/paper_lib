@@ -7,7 +7,8 @@ const GEN = { pending: new Set() };      // editors with changes not saved yet
 
 function mountGeneralNotes(box, src, onCount) {
   // m.bullets always ends with an empty one: the line to write the next note on
-  const m = { bullets: [""], loaded: false, dirty: false, timer: 0, url: null, chain: Promise.resolve() };
+  // m.base: the notes as last loaded or saved; what was added elsewhere since then is kept (see _save_general in server.py)
+  const m = { bullets: [""], base: [], loaded: false, dirty: false, timer: 0, url: null, chain: Promise.resolve() };
   box.classList.add("gn");
   box.innerHTML = `<ul class="gn-bullets"><li class="gn-wait">Loading…</li></ul>`;
   const ul = box.querySelector(".gn-bullets");
@@ -15,16 +16,20 @@ function mountGeneralNotes(box, src, onCount) {
   const fit = (ta) => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + "px"; };
   m.fit = () => ul.querySelectorAll("textarea").forEach(fit);
   m.focus = () => ul.querySelector("li:last-child textarea")?.focus();
+  let wide = 0;                    // drawn while hidden, the lines have no height: measured again once they are seen
+  new ResizeObserver(() => { if (ul.clientWidth !== wide) { wide = ul.clientWidth; if (wide) m.fit(); } }).observe(ul);
 
   async function send() {
     if (!m.dirty) return;
     m.dirty = false;
-    const body = JSON.stringify({ bullets: m.bullets.map((b) => b.trim()).filter(Boolean) });
+    const bullets = m.bullets.map((b) => b.trim()).filter(Boolean);
+    const body = JSON.stringify({ bullets, base: m.base });
     try {
       m.url = await src.url(true);
       if (!m.url) throw new Error("no place to save");
       const r = await fetch(m.url, { method: "PUT", headers: { "Content-Type": "application/json" }, body, keepalive: body.length < 60000 });
       if (!r.ok) throw new Error(r.statusText);
+      m.base = bullets;
       src.saved?.(count());
     } catch {
       m.dirty = true;
@@ -143,10 +148,14 @@ function mountGeneralNotes(box, src, onCount) {
       return;
     }
     m.bullets = bullets.map(String);
+    m.base = m.bullets.map((b) => b.trim()).filter(Boolean);
     m.loaded = true;
     render();
     onCount?.(count());
   };
+  // notes that came from Zotero: shown unless something is being typed here (then they are when it is opened next)
+  m.refresh = () => { if (m.loaded && !m.dirty && !ul.contains(document.activeElement)) m.reload(); };
+  box.gnEditor = m;
   m.reload();
   return m;
 }

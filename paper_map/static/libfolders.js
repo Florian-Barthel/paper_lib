@@ -526,10 +526,13 @@ function fmapTileCaption(cw, ch) {
 
 // papers in a box of W x H: the number of columns that gives the largest images (of the usual teaser
 // shape, shown whole), the last row's cells widened to fill it; round: the two bottom corners' radius, for a grid
-// that reaches its folder's rounded corners
-function fmapTilesHtml(papers, X, Y, W, H, round = 0) {
+// that reaches its folder's rounded corners. Above it is a line like those between the cells; lined: below it, too
+function fmapTilesHtml(papers, X, Y, W, H, round = 0, lined = false) {
   const n = papers.length, b = FMAP.tileLine, A = FMAP.tileAspect;
   if (!n) return "";
+  // (from a whole pixel on, in rows of whole pixels: else the browser rounds the outer lines to another strength than the others)
+  H += Y - Math.round(Y) - (lined ? 2 : 1) * b;
+  Y = Math.round(Y);
   let best = null;
   for (let c = 1; c <= n; c++) {
     const rows = Math.ceil(n / c);
@@ -539,13 +542,15 @@ function fmapTilesHtml(papers, X, Y, W, H, round = 0) {
     if (!best || s > best.s + 0.01) best = { c, rows, s, ch };
   }
   if (!best) return "";
-  const { c, rows, ch } = best;
-  let html = `<div class="fmap-tiles" style="left:${X}px;top:${Y}px;width:${W}px;height:${H}px${round ? `;border-radius:0 0 ${round}px ${round}px` : ""}"></div>`;
+  const { c, rows } = best, ch = Math.floor(best.ch), above = (rows - 1) * (ch + b);
+  const end = lined ? ch : H - above;                                   // (the last row reaches the folder's bottom)
+  let html = `<div class="fmap-tiles${lined ? " lined" : ""}${X ? " in" : ""}" style="left:${X}px;top:${Y}px;width:${W}px;height:${above + end + (lined ? 2 : 1) * b}px${round ? `;border-radius:0 0 ${round}px ${round}px` : ""}"></div>`;
+  Y += b;
   papers.forEach((p, i) => {
     const r = Math.floor(i / c), inRow = r === rows - 1 ? n - r * c : c, k = i - r * c;
     const cw = (W - (inRow - 1) * b) / inRow, { font, capH } = fmapTileCaption(cw, ch);
     const last = round && r === rows - 1, corners = last && (!k || k === inRow - 1) ? `;border-radius:0 0 ${k === inRow - 1 ? round : 0}px ${k ? 0 : round}px` : "";
-    html += fmapTileCellHtml(p, X + k * (cw + b), Y + r * (ch + b), cw, ch, font, capH, corners);
+    html += fmapTileCellHtml(p, X + k * (cw + b), Y + r * (ch + b), cw, r === rows - 1 ? end : ch, font, capH, corners);
   });
   return html;
 }
@@ -595,7 +600,9 @@ function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
   // (the papers' box has no border that needs space around it: its rows keep their full height; sideways it is in line
   // with the sub-folders below it)
   const mv = node.own ? 0 : m;
-  const left = ax * P.w + m, top = ay * P.h + mv, W = r.w * P.w - 2 * m, H = r.h * P.h - 2 * mv;
+  // (Tiles: the papers' box is as wide as its folder, from border to border, between a line above and one below it)
+  const full = node.own && APPEAR.v.tiles, host = full ? L[node.host.id] : r;
+  const left = full ? ox : ax * P.w + m, top = ay * P.h + mv, W = host.w * P.w - 2 * m, H = r.h * P.h - 2 * mv;
   // the cards, in the cells they fill: all of the folder's cells, or (with sub-folders) its box of its own.
   // The cells begin in from the folder's top left (the room around them, the title row).
   const off = fmapOff(node), cx0 = ax + off.x, cy0 = ay + off.y, cols = fmapCols(node, r);
@@ -609,7 +616,9 @@ function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
   if (node.ownBox) cards = "";                                     // (drawn in its box)
   else if (node.cards.length && APPEAR.v.tiles) {    // Tiles: one grid filling the folder below its title (a papers' box too), Appearance's margin around it
     const tm = APPEAR.v.tileMargin, y0 = (node.own ? 0 : fmapHead(node) * P.h - m) + tm;
-    cards = fmapTilesHtml(node.cards, tm, y0, Math.max(20, W - 2 * tm), Math.max(20, H - y0 - tm), node.own ? 0 : Math.max(0, (node.depth ? 12 : 16) - tm));      // (12, 16: .fmap-folder's corners)
+    const tw = Math.max(20, W - 2 * tm), th = Math.max(20, H - y0 - tm);
+    cards = full ? fmapTilesHtml(node.cards, tm, y0, tw, th, 0, true)
+      : fmapTilesHtml(node.cards, tm, y0, tw, th, Math.max(0, (node.depth ? 12 : 16) - tm));      // (12, 16: .fmap-folder's corners)
   }
   else if (treeOn()) cards = treeCardsHtml(node.cards, off.x * P.w - m, off.y * P.h - mv, (r.w - 2 * off.x) * P.w, (r.h - off.y - (node.own ? 0 : FMAP.padY)) * P.h);
   else cards = node.cards.map((p, i) => fmapCardHtml(p, ...at(cells[i]), card)).join("");
@@ -622,12 +631,13 @@ function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
     .map((s) => { const q = L[s.id]; return fmapFolderHtml(s, cx0 + q.x + (shift[s.id] || 0), cy0 + q.y, left, top, "", card); }).join("");
   // the title row: the name in its middle; in Edit mode a bar at its top (dragged to move the folder; its buttons on the right)
   const row = P.h - m, bar = Math.round(row * (node.depth ? 0.24 : 0.22));
-  // the name as large as the title allows (a sub-folder's a little smaller); made smaller only when it is
-  // too long for the folder (fmapFitNames).
-  const headH = row - bar, fs = headH * (node.depth ? 0.6 : 0.68) * APPEAR.v.folderName / 100, pad = Math.max(10, g2 - m + 6);
+  const pad = Math.max(10, g2 - m + 6);
   // (with sub-folders, or as Cards, what is in the folder begins lower, in from its edge: the name is in the middle of all the room above)
   const inset = node.all.length && !node.ownBox ? fmapInset(node.subs[0] || node) : APPEAR.v.tiles ? APPEAR.v.tileMargin : g2;
   const room = node.all.length || (node.cards.length && !APPEAR.v.tiles) ? Math.max(row, cy0 * P.h - top + inset) : row;
+  // the name as large as that room allows (0.82: a "g" just stays clear of the line below); made smaller only when it is too
+  // long for the folder (fmapFitNames), and below the bar in Edit mode (--bar, --below in style.css)
+  const fs = Math.min(room, row + FMAP.padY * P.h) * 0.82 * APPEAR.v.folderName / 100;
   const acts = node.id ? `<span class="fmap-acts"><button class="fmap-act" data-act="sub" title="New folder inside this one">＋</button><button class="fmap-act" data-act="del" title="Delete this folder (its papers and sub-folders move up one level)">×</button></span>` : "";
   const empty = !node.papers.length && !node.all.length ? `<div class="fmap-empty" style="top:${P.h - m}px">${node.id ? removeButton(Math.min((H - row) * 0.3, W * 0.14), node.name) : "No papers"}</div>` : "";
   // (--veiled: how much of its main folder's colour the veils over it, one per level, have covered: SUB_VEIL)
@@ -635,13 +645,13 @@ function fmapFolderHtml(node, ax, ay, ox, oy, tint, card) {
   const veiled = node.depth ? `--veiled:${cover(SUB_VEIL.light)};--veiled-dark:${cover(SUB_VEIL.dark)};` : "";
   return `<div class="fmap-folder${node.depth ? " sub" : ""}" data-folder="${esc(node.id)}" style="${tint}${veiled}left:${left - ox}px;top:${top - oy}px;width:${W}px;height:${H}px;z-index:${r.z || 0}">
       <div class="fmap-bar" title="${treeOn() ? `Drag onto another folder to put “${esc(node.label)}” in there` : `Drag to move “${esc(node.label)}”`}" style="height:${bar}px;font-size:${(bar * 0.5).toFixed(1)}px"><span class="fmap-grip"></span>${acts}</div>
-      <div class="fmap-head" title="${esc(node.label)} · ${node.total} paper${node.total === 1 ? "" : "s"}${node.id ? " · double-click to rename it" : ""}" style="left:${pad}px;right:${pad}px;top:0;height:${room.toFixed(1)}px"><span class="fmap-name" style="font-size:${fs.toFixed(1)}px">${esc(node.name)}</span></div>
+      <div class="fmap-head" title="${esc(node.label)} · ${node.total} paper${node.total === 1 ? "" : "s"}${node.id ? " · double-click to rename it" : ""}" style="left:${pad}px;right:${pad}px;top:0;height:${room.toFixed(1)}px;--bar:${bar}px;--below:${(1 - bar / room).toFixed(3)}"><span class="fmap-name" style="font-size:${fs.toFixed(1)}px">${esc(node.name)}</span></div>
       ${empty}${cards}${subs}
       <div class="fmap-rs" data-rs="rb" title="Drag to resize"></div>
     </div>`;
 }
 
-// a folder's name too long for its (narrow) folder is made smaller until it fits, down to a third;
+// a folder's name too long for its (narrow) folder is made smaller until it fits, down to a sixth;
 // still too long then, it ends in "…". Layout sizes, so the zoom does not matter.
 function fmapFitNames(roots = null) {
   const names = (roots || [$("#lib-body")]).flatMap((r) => [...r.querySelectorAll(".fmap-name")]);
@@ -651,7 +661,7 @@ function fmapFitNames(roots = null) {
     const [want, room] = need[i];
     if (want <= room) return;
     const base = parseFloat(getComputedStyle(n).fontSize);
-    n.style.fontSize = Math.max(base / 3, base * room / want * 0.97).toFixed(1) + "px";
+    n.style.fontSize = Math.max(base / 6, base * room / want * 0.97).toFixed(1) + "px";
   });
 }
 
@@ -912,7 +922,7 @@ function fmapRename(id, made = null) {
   const was = id.split("/").pop();
   const inp = document.createElement("input");
   Object.assign(inp, { className: "fmap-rename", value: was, maxLength: 80 });
-  inp.style.fontSize = name.style.fontSize;
+  inp.style.setProperty("--fs", name.style.fontSize);
   name.replaceWith(inp);
   inp.focus({ preventScroll: true });
   inp.select();

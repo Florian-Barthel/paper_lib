@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
-from . import __version__, abstracts, history, ideas, library, links, papermeta, resolver, venues, zotero
+from . import __version__, abstracts, history, ideas, library, links, papermeta, resolver, venues, zotero, zotero_sync
 from .darkpage import darken, image_rects
 from .pdfparse import parse_pdf
 from .html_teaser import teaser_from_html
@@ -1134,11 +1134,18 @@ def get_notes(job_id: str):
 
 
 @app.put("/api/jobs/{job_id}/notes")
-def put_notes(job_id: str, notes: list[dict]):
+def put_notes(job_id: str, body: list[dict] | dict):
+    """The notes as they are on the page; had: the ids of all it knew. One it didn't know (it came from Zotero, or
+    another computer, meanwhile) stays."""
     job = _job(job_id)
+    notes, had = (body, None) if isinstance(body, list) else (body.get("notes") or [], body.get("had"))
     if notes or library.has(job.key):
         _keep(job)
-        library.save_notes(job.key, notes)
+        with library._lock:
+            if had is not None:
+                known = {*had, *(n.get("id") for n in notes)}
+                notes = notes + [n for n in library.notes(job.key) if isinstance(n, dict) and n.get("id") not in known]
+            library.save_notes(job.key, notes)
     return {"ok": True, "count": len(notes)}
 
 
@@ -1155,6 +1162,19 @@ def put_teaser(job_id: str, rect: list[float]):
     _keep(job)
     library.set_teaser(job.key, img)
     return {"ok": True}
+
+
+def _save_general(key: str, bullets: list[str], body: dict) -> list[str]:
+    """base: what the page started from. Lines that came since then (from Zotero, or another computer) stay, and those
+    that went meanwhile don't come back. Returns what is saved."""
+    base = body.get("base")
+    with library._lock:
+        if isinstance(base, list):
+            there, base = [b.strip() for b in library.general(key) if b.strip()], {str(b).strip() for b in base}
+            bullets = [b for b in bullets if b in there or b not in base]
+            bullets += [b for b in there if b not in base and b not in bullets]
+        library.save_general(key, bullets)
+    return bullets
 
 
 def _clean_general(body: dict) -> list[str]:
@@ -1189,8 +1209,8 @@ def put_general(job_id: str, body: dict):
     bullets = _clean_general(body)
     if bullets or library.has(job.key):
         _keep(job)
-        library.save_general(job.key, bullets)
-    return {"ok": True, "count": len(bullets)}
+        bullets = _save_general(job.key, bullets, body)
+    return {"ok": True, "count": len(bullets), "bullets": bullets}
 
 
 @app.get("/api/library/{key}/general")
@@ -1200,8 +1220,7 @@ def get_library_general(key: str):
 
 @app.put("/api/library/{key}/general")
 def put_library_general(key: str, body: dict):
-    library.save_general(_lib_key(key), _clean_general(body))
-    return {"ok": True}
+    return {"ok": True, "bullets": _save_general(_lib_key(key), _clean_general(body), body)}
 
 
 @app.get("/api/jobs/{job_id}/review")
@@ -1903,6 +1922,59 @@ def get_zotero_import():
     return zotero.STATE
 
 
+# ---- in step with Zotero (zotero_sync.py)
+@app.get("/api/zotero/sync")
+def get_zotero_sync(check: bool = False):
+    """check: also look whether Zotero could be synced with, while the sync is off (for the settings page)."""
+    return zotero_sync.check() if check else zotero_sync.status()
+
+
+class SyncIn(BaseModel):
+    do: str = ""                 # on (Zotero asks for permission), off, now
+    opts: dict = {}              # what goes over by itself (zotero_sync.OPTS)
+    folder: str | None = None    # ... and whether this folder does
+    keep: bool = True
+
+
+@app.post("/api/zotero/sync")
+def post_zotero_sync(body: SyncIn):
+    try:
+        if body.do == "on":
+            return zotero_sync.turn_on()
+        if body.do == "off":
+            return zotero_sync.turn_off()
+        if body.opts or body.folder is not None:
+            return zotero_sync.choose(body.opts, body.folder, body.keep)
+        zotero_sync.look_now()
+        return zotero_sync.status()
+    except (zotero_sync.Problem, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/zotero/compare")
+def get_zotero_compare():
+    """What differs between this library and Zotero."""
+    try:
+        return zotero_sync.compare()
+    except (zotero_sync.Problem, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
+class SettleIn(BaseModel):
+    group: str
+    act: str
+    ids: list[str]
+
+
+@app.post("/api/zotero/settle")
+def post_zotero_settle(body: SettleIn):
+    """Make differences alike, one way or the other (zotero_sync.GROUPS), or no longer list them."""
+    try:
+        return zotero_sync.settle([(body.group, body.act, x) for x in body.ids])
+    except (zotero_sync.Problem, ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/zotero/stop")
 def stop_zotero_import():
     zotero.stop()
@@ -1938,3 +2010,4 @@ def favicon():
 # started last, once every function the workers call is defined
 for _ in range(WORKERS):
     threading.Thread(target=_worker, daemon=True).start()
+zotero_sync.start(find_library_pdf)
