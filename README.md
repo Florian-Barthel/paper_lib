@@ -76,7 +76,7 @@ instead: `%LOCALAPPDATA%\Paper Lib`, `~/Library/Application Support/Paper Lib` o
 The page's own settings (note colours, the reader's zoom, hidden folders, …) are kept there too, in `ui-state.json`,
 so they are the same in the app and in any browser.
 
-**Coming from Zotero?** **Settings > Import from Zotero…** copies its papers with their PDFs into the library: choose the
+**Coming from Zotero?** **Settings > Zotero > Copy once, without the sync** copies its papers with their PDFs into the library: choose the
 collections, which become folders (sub-collections: folders inside them), in a folder "Zotero" or at the top of the
 library. Notes and highlights come along: highlights are placed on the page, or go to the paper notes if your PDF here is
 another one. A PDF that Zotero has not downloaded to this computer is looked for online; if none is found, the paper is

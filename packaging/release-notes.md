@@ -1,16 +1,18 @@
 A paper reader and library for visual people: every cited work as a card in the margin, notes, and a library in a
 folder of your own.
 
-**New in 0.4.0**
-- **Dark mode**: the moon in the top bar turns the whole app dark, the PDFs too: white text on black, while the images
-  in them keep their colours. The PDF files stay as they are.
-- **Pages side by side**: 1 to 4 pages next to each other (the buttons beside the zoom, or the keys `1` to `4`), and
-  **fullscreen** with `F`. A cited paper's card then shows below its citation while you hover it.
-- **Start page**: Library, Notes and Ideas, and the papers you visited last, the same on all your computers.
-- **Links in a paper**: project page, code, data and videos are listed beside it.
-- Zooming in gets sharp much sooner, and abstracts are found in many more PDFs.
-- **Explore** keeps its results, so it opens at once, and looks up citing papers in the background.
-- The reader's top bar fits narrow windows, and the card of an added paper no longer covers the side panel.
+**New in 0.5.0**
+- **Zotero, side by side**: turn the sync on in Settings and papers, folders, notes and highlights stay in step with
+  Zotero on this computer, each PDF saved once. You choose what goes which way, and can leave folders out; sending your
+  own notes to Zotero is off until you turn it on. **Differences** compares both libraries and settles what is not alike.
+  It needs Zotero 10 or newer.
+- **Coming from Zotero**: or copy its papers, collections, notes and highlights into the library once.
+- **Map**: the largest folders come first, without gaps. Papers and folders stay in place when something moves, and
+  **Organize** appears when there is something to tidy up. Teasers lose their white background, titles are larger, and
+  sub-folders get lighter in dark mode.
+- **Folders** can be moved into another one or merged with it, and empty ones have a Remove button.
+- **Back** is always in the top bar; History, Settings and the map's options are in the menu on the right.
+- Titles are read more reliably from PDFs, and formulas in them show as plain characters.
 
 | Your system | Download |
 |---|---|
