@@ -45,8 +45,8 @@ const FL_KEYS = {
 // a click on a column's title: that column ascending (dates: newest first); again: the other way round
 const FL_FIRST = { name: "asc", venue: "asc", date: "desc", author: "asc", added: "desc", folder: "asc" };
 
-function flSortPapers(list) {
-  const key = FL_KEYS[FL.sort.key] || FL_KEYS.name, sign = FL.sort.dir === "asc" ? 1 : -1;
+function flSortPapers(list, sort = FL.sort, keys = FL_KEYS) {
+  const key = keys[sort.key] || keys.name, sign = sort.dir === "asc" ? 1 : -1;
   const tie = (a, b) => String(a.title || "").localeCompare(String(b.title || ""), undefined, { sensitivity: "base", numeric: true });
   return [...list].sort((a, b) => {
     const x = key(a), y = key(b);
@@ -116,6 +116,21 @@ async function flSearch() {
 }
 
 // ---------------------------------------------------------------------------- the list
+// a paper's row; with its folder, and with a date of its own in the last column, where asked for
+function flPaperRow(p, { terms = [], snip = "", where = false, added = p.added, sel = false, drag = true } = {}) {
+  const folder = LIB.data.folders.some((f) => f.id === p.folder) ? p.folder : "";
+  return `<div class="fl-row fl-paper${p.nopdf ? " nopdf" : ""}${sel ? " sel" : ""}${LIB.previewKey === p.key ? " previewed" : ""}"${drag ? ` draggable="true"` : ""} data-key="${esc(p.key)}" title="Click for the preview, double click to open">
+      <div class="fl-ico">${p.teaser ? `<img src="${teaserUrl(p)}" alt="" loading="lazy" draggable="false">` : `<span class="fl-noimg">PDF</span>`}</div>
+      <div class="fl-name">${p.nopdf ? `<span class="lib-nopdf" title="No PDF yet">No PDF</span>` : ""}<span class="fl-t" title="${esc(p.title)}">${flMark(p.title, terms)}</span>${snip ? `<span class="fl-snip">${flMark(snip, terms)}</span>` : ""}</div>
+      <div class="fl-venue">${venueTag(p)}</div>
+      <div class="fl-date" title="${p.arxiv ? "Date of the arXiv preprint" : "Year"}">${esc(flDate(p))}</div>
+      <div class="fl-auth" title="${esc((p.authors || []).join(", "))}">${flMark(authorLine(p.authors), terms)}</div>
+      ${where ? `<div class="fl-where" title="${esc(folderLabel(folder))}">${flMark(folderLabel(folder), terms)}</div>` : ""}
+      <div class="fl-added">${esc(fmtDate(added))}</div>
+      <div class="fl-act"><button class="fl-bm${p.reading ? " on" : ""}" title="${p.reading ? "On your reading list (click to take it off)" : "Put on your reading list"}" aria-label="Reading list">${BOOKMARK_SVG}</button></div>
+    </div>`;
+}
+
 // the date of a paper: the month of its arXiv preprint ("Mar 2024", from 2403.xxxxx), else its year
 const FL_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function flDate(p) {
@@ -156,12 +171,12 @@ function flShell() {
   return box.querySelector(":scope > .fl");
 }
 
-function flHeadHtml(searching) {
+function flHeadHtml(where, sort = FL.sort) {
   const b = (k, label, cls = "") => {
-    const on = FL.sort.key === k;
-    return `<button class="fl-h ${cls}${on ? " on" : ""}" data-sort="${k}" title="Sort by ${label.toLowerCase()}">${label}${on ? `<span class="arr">${FL.sort.dir === "asc" ? "▲" : "▼"}</span>` : ""}</button>`;
+    const on = sort.key === k;
+    return `<button class="fl-h ${cls}${on ? " on" : ""}" data-sort="${k}" title="Sort by ${label.toLowerCase()}">${label}${on ? `<span class="arr">${sort.dir === "asc" ? "▲" : "▼"}</span>` : ""}</button>`;
   };
-  return `<span class="fl-h-ico"></span>${b("name", "Name")}${b("venue", "Conference")}${b("date", "Date")}${b("author", "Authors")}${searching ? b("folder", "Folder") : ""}${b("added", "Added", "right")}<span></span>`;
+  return `<span class="fl-h-ico"></span>${b("name", "Name")}${b("venue", "Conference")}${b("date", "Date")}${b("author", "Authors")}${where ? b("folder", "Folder") : ""}${b("added", "Added", "right")}<span></span>`;
 }
 
 function renderFileList() {
@@ -172,7 +187,6 @@ function renderFileList() {
   if (FL.path && !known.has(FL.path)) FL.path = "";
   const terms = flTerms();
   const searching = terms.length > 0;
-  const pool = LIB.readingOnly ? papers.filter((p) => p.reading) : papers;
   const colors = groupColors(folders.map((f) => f.id));
 
   fl.classList.toggle("searching", searching);
@@ -186,11 +200,11 @@ function renderFileList() {
   let subs = [], list;
   const serverHits = FL.hits && FL.hits.q === FL.q.trim() ? FL.hits : null;
   if (searching) {
-    list = pool.filter((p) => (serverHits ? serverHits.keys.has(p.key) : flQuick(p, terms)));
+    list = papers.filter((p) => (serverHits ? serverHits.keys.has(p.key) : flQuick(p, terms)));
   } else {
-    list = pool.filter((p) => flOwn(p, known) === FL.path);
-    const total = (id) => pool.filter((p) => flOwn(p, known) === id || flOwn(p, known).startsWith(id + "/")).length;
-    subs = folders.filter((f) => (f.parent || "") === FL.path && (!LIB.readingOnly || total(f.id)))
+    list = papers.filter((p) => flOwn(p, known) === FL.path);
+    const total = (id) => papers.filter((p) => flOwn(p, known) === id || flOwn(p, known).startsWith(id + "/")).length;
+    subs = folders.filter((f) => (f.parent || "") === FL.path)
       .map((f) => ({ f, papers: total(f.id), folders: folders.filter((g) => g.parent === f.id).length }));
     const sign = FL.sort.key === "name" && FL.sort.dir === "desc" ? -1 : 1;
     subs.sort((a, b) => sign * a.f.name.localeCompare(b.f.name, undefined, { sensitivity: "base", numeric: true }));
@@ -209,23 +223,9 @@ function renderFileList() {
       <div class="fl-act"><button class="fl-ren" title="Rename this folder (F2)">✎</button><button class="fl-mv" title="Move this folder into another one, or merge it with one">${MOVE_SVG}</button><button class="fl-del" title="Delete this folder (its papers and sub-folders move up one level)">×</button></div>
     </div>`);
   }
-  for (const p of list) {
-    const snip = searching && serverHits?.snippets[p.key];
-    const au = authorLine(p.authors);
-    rows.push(`<div class="fl-row fl-paper${p.nopdf ? " nopdf" : ""}${FL.sel === "paper:" + p.key ? " sel" : ""}${LIB.previewKey === p.key ? " previewed" : ""}" draggable="true" data-key="${esc(p.key)}" title="Click for the preview, double click to open">
-      <div class="fl-ico">${p.teaser ? `<img src="${teaserUrl(p)}" alt="" loading="lazy" draggable="false">` : `<span class="fl-noimg">PDF</span>`}</div>
-      <div class="fl-name">${p.nopdf ? `<span class="lib-nopdf" title="No PDF yet">No PDF</span>` : ""}<span class="fl-t" title="${esc(p.title)}">${flMark(p.title, terms)}</span>${snip ? `<span class="fl-snip">${flMark(snip, terms)}</span>` : ""}</div>
-      <div class="fl-venue">${venueTag(p)}</div>
-      <div class="fl-date" title="${p.arxiv ? "Date of the arXiv preprint" : "Year"}">${esc(flDate(p))}</div>
-      <div class="fl-auth" title="${esc((p.authors || []).join(", "))}">${flMark(au, terms)}</div>
-      ${searching ? `<div class="fl-where" title="${esc(p.folder || "Unsorted")}">${esc(p.folder ? p.folder.split("/").join(" / ") : "Unsorted")}</div>` : ""}
-      <div class="fl-added">${esc(fmtDate(p.added))}</div>
-      <div class="fl-act"><button class="fl-bm${p.reading ? " on" : ""}" title="${p.reading ? "On your reading list (click to take it off)" : "Put on your reading list"}" aria-label="Reading list">${BOOKMARK_SVG}</button></div>
-    </div>`);
-  }
+  for (const p of list) rows.push(flPaperRow(p, { terms, snip: searching && serverHits?.snippets[p.key], where: searching, sel: FL.sel === "paper:" + p.key }));
   if (!rows.length) {
     const none = searching ? `Nothing found for “${esc(FL.q.trim())}”.`
-      : LIB.readingOnly ? "No papers on your reading list here."
       : FL.path ? "This folder is empty. Drag papers here, or add one with <b>Add paper</b>." : "No papers yet. Add one with <b>Add paper</b> (a PDF, an arXiv ID or a link) or drop PDFs here.";
     rows.push(`<p class="lib-empty fl-empty">${none}</p>`);
   }
@@ -381,9 +381,7 @@ function setupFileList() {
         const on = await setReading(key, !bm.classList.contains("on"));
         bm.classList.toggle("on", on);
         bm.title = on ? "On your reading list (click to take it off)" : "Put on your reading list";
-        paintReadingFilter();
         if (LIB.previewKey === key && $("#lib-preview-reading")) paintReading($("#lib-preview-reading"), on);
-        if (!on && LIB.readingOnly) renderLibrary();
       } catch (err) { toast(err.message, 4000); }
       return;
     }

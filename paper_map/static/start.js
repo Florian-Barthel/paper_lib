@@ -1,4 +1,4 @@
-// The start page: Library, Notes and Ideas, and below them the papers visited last (kept by the server, see
+// The start page: Library, Notes, Ideas and Reading list, and below them the papers visited last (kept by the server, see
 // history.py). Shown when the app is launched. The list alone is the History page (in the menu).
 "use strict";
 

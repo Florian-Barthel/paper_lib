@@ -21,18 +21,20 @@
     <button id="btn-ideas" class="btn nav" title="Your ideas: notes of your own, not on a paper (saved in the library folder, so they sync)">
       <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M9 18h6 M10 21h4 M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
       <span>Ideas</span></button>
+    <button id="btn-readlist" class="btn nav" title="The papers on your reading list">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.2-6.5 4.2v-16a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <span>Reading list</span></button>
     <!-- the library's own controls, shown in the top bar while the library is open -->
     <div id="lib-bar">
       <span id="lib-count"></span>
       <div class="seg" id="lib-view" title="Show the papers as a list, or on a map">
         <button data-v="list" title="The library like a file browser: one folder at a time, a row for each paper, with search and sorting">List</button>
         <button data-v="map" title="All papers on a map you can pan and zoom, each folder a box of its papers">Map</button>
-        <span class="lab-sep" title="Views being tried out">Test</span>
-        <button data-v="explore" title="Test view: new papers that cite your papers, or that your papers cite, and are not in your library">Explore</button>
-        <button data-v="overview" title="Test view: the whole library on one page">Overview</button>
+        <button data-v="explore" title="Papers you don’t have: those your papers cite most, and those that cite your papers most">Explore</button>
+        <button data-v="overview" title="The whole library on one page">Overview</button>
       </div>
       <button id="lib-compact" class="btn" hidden></button>
-      <button id="lib-reading" class="btn" title="Show only the papers on your reading list">Reading list</button>
+      <button id="lib-edit" class="btn" hidden></button>
       <button id="lib-new-folder" class="btn">New folder</button>
       <button id="lib-add" class="btn primary">Add paper</button>
     </div>
@@ -51,7 +53,7 @@
     </div>
     <div id="controls" hidden>
       <button id="btn-save-paper" class="btn" hidden title="Save this paper to your library">+ Add to library</button>
-      <button id="btn-reading" class="btn" title="Put this paper on your reading list">Reading list</button>
+      <button id="btn-reading" class="btn" title="Put this paper on your reading list">Add to reading list</button>
       <button id="btn-box" class="btn reader-only" title="Draw a box around a figure or formula, to write a note on it or make it the paper's teaser image (B)" aria-pressed="false">
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 4h16v16H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.6 2.8"/></svg>
         <span>Box note</span></button>
@@ -61,9 +63,6 @@
       <label class="check reader-only" title="Show your notes in the margins (select text to add one)"><input type="checkbox" id="opt-notes" checked> Notes</label>
     </div>
     <div id="global-actions">
-      <button id="btn-theme" class="btn icon" title="Dark mode" aria-label="Dark mode">
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path class="t-moon" d="M20 14.2A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.200 10.200z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="t-sun" d="M12 7.600a4.400 4.400 0 1 0 0 8.800 4.400 4.400 0 0 0 0-8.800z M12 2.600v2 M12 19.400v2 M2.600 12h2 M19.400 12h2 M5.350 5.350l1.400 1.400 M17.250 17.250l1.400 1.400 M5.350 18.650l1.400-1.400 M17.250 6.750l1.400-1.400" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round"/></svg>
-      </button>
       <button id="btn-menu" class="btn icon" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 6.500h16M4 12h16M4 17.500h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
@@ -76,8 +75,10 @@
     <button id="btn-settings">
       <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.4 4.6.1-1.1-.1-1.1 2-1.6-2-3.4-2.4.9a8 8 0 0 0-1.9-1.1L15.8 3h-3.9l-.4 2.6a8 8 0 0 0-1.9 1.1l-2.4-.9-2 3.4 2 1.6-.1 1.1.1 1.1-2 1.6 2 3.4 2.4-.9c.6.5 1.2.8 1.9 1.1l.4 2.6h3.9l.4-2.6a8 8 0 0 0 1.9-1.1l2.4.9 2-3.4z" fill="currentColor" opacity=".85"/></svg>
       <span>Settings</span></button>
+    <button id="btn-theme">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path class="t-moon" d="M20 14.2A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.200 10.200z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path class="t-sun" d="M12 7.600a4.400 4.400 0 1 0 0 8.800 4.400 4.400 0 0 0 0-8.800z M12 2.600v2 M12 19.400v2 M2.600 12h2 M19.400 12h2 M5.350 5.350l1.400 1.400 M17.250 17.250l1.400 1.400 M5.350 18.650l1.400-1.400 M17.250 6.750l1.400-1.400" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round"/></svg>
+      <span>Dark mode</span></button>
     <div id="mm-lib">
-      <button id="lib-edit" hidden></button>
       <button id="lib-appearance" hidden aria-haspopup="dialog" title="Appearance: how the papers look here (size, shape, spacing, teasers, …)"></button>
       <button id="lib-groups" aria-haspopup="dialog"></button>
     </div>
@@ -119,6 +120,9 @@
         <button data-go="ideas">
           <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M9 18h6 M10 21h4 M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
           <b>Ideas</b><small>Notes of your own</small></button>
+        <button data-go="reading-list">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.2-6.5 4.2v-16a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <b>Reading list</b><small>Papers to read</small></button>
       </div>
       <div id="start-error" class="error" hidden></div>
       <div class="start-head">
@@ -179,6 +183,22 @@
         <input id="ip-q" type="search" placeholder="Search…" autocomplete="off" spellcheck="false">
         <div id="ip-list"></div>
       </aside>
+    </div>
+  </main>
+  <main id="readlist-page" class="page" hidden>
+    <div class="lib-wrap wide">
+      <div class="fl fl-reading">
+        <div class="fl-nav">
+          <h2>Reading list</h2>
+          <span id="rl-count"></span>
+          <label class="fl-search" title="Search the reading list: title, authors, conference, folder and abstract">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <input id="rl-q" type="search" placeholder="Search the reading list…" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+        <div class="fl-head" id="rl-head"></div>
+        <div class="fl-rows" id="rl-rows"></div>
+      </div>
     </div>
   </main>
   <main id="nopdf-page" class="page" hidden>
@@ -337,7 +357,14 @@
     <div id="general-links"></div>
   </aside>
 
-  <!-- after #panel: moves left when the panel is open -->
+  <!-- after #panel: these move left when the panel is open -->
+  <div id="find-bar" role="search" hidden>
+    <input id="find-q" type="text" placeholder="Find in the paper…" aria-label="Find in the paper" autocomplete="off" spellcheck="false">
+    <span id="find-n" aria-live="polite"></span>
+    <button id="find-prev" title="Previous (Shift + Enter)" aria-label="Previous">↑</button>
+    <button id="find-next" title="Next (Enter)" aria-label="Next">↓</button>
+    <button id="find-close" title="Close (Esc)" aria-label="Close">×</button>
+  </div>
   <div id="note-palette" hidden></div>
   <div id="tooltip" hidden></div>
   <script src="/static/uistate.js"></script>
@@ -347,6 +374,7 @@
   <script src="/static/reader.js"></script>
   <script src="/static/review.js"></script>
   <script src="/static/library.js"></script>
+  <script src="/static/find.js"></script>
   <script src="/static/foldermove.js"></script>
   <script src="/static/libfolders.js"></script>
   <script src="/static/libtree.js"></script>

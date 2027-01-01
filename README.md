@@ -125,12 +125,12 @@ library folder, so it is the same on all your computers.
 **← Back** (top left, on every page) goes back through all you had open, pages and papers alike, each paper at the place
 and in the view you left it; it names where it leads. The browser's own back button does the same.
 
-The **menu** also has the **Settings** and, on the map, **Edit**, **Appearance** and **Visible groups**.
-A blue dot on it says that edit mode is on or that some folders are hidden.
+The **menu** also has the **Settings**, **Dark mode** and, on the map, **Appearance** and **Visible groups**.
+A blue dot on it says that some folders are hidden. **Edit**, for changing the folders on the map, is in the top bar.
 
-**Dark mode**: the moon in the top bar turns the whole app dark, the PDFs too: white text on black, while the images in
-them keep their colours (figures drawn as lines and shapes turn dark with the page). The PDF files stay as they are. The
-sun switches back.
+**Dark mode** (in the menu) turns the whole app dark, the PDFs too: white text on black, while the images in
+them keep their colours (figures drawn as lines and shapes turn dark with the page). The PDF files stay as they are. **Light
+mode**, at the same place, switches back.
 
 **Reader / Notes / Review** in the top bar switches views.
 
@@ -140,6 +140,8 @@ sun switches back.
   The page buttons at the bottom right (or the keys `1` to `4`) put up to 4 pages next to each other. There are no
   margins then: hover a citation to see its card, and a highlighted text to see its note.
   Press `F` (or the button beside the zoom) for fullscreen; move the pointer to the top edge for the top bar.
+  ⌘F (Ctrl+F on Windows and Linux) finds words in the whole paper, also where they are split at the end of a line:
+  Enter goes to the next match, Shift+Enter to the one before, Esc closes it.
 - **Notes**: select text to write a note; press Enter to save it (Shift+Enter for a new line). It moves into the
   margin beside its text. Pick a colour first to set the category. For a figure or formula, click **Box note** (or
   press `B`), drag a box around it and write; Esc cancels. The notes view shows that part of the page with the note.
@@ -161,15 +163,21 @@ the side: drag a box note in as its image (resize it at its corner; a click open
 as a quote, or a paper as a link to it. Each idea is a Markdown file in `.paper-map/ideas` in the library folder, so
 ideas sync with it.
 
+**Reading list** (top left) lists the papers you put on it, from all folders, in rows like the library's List view; each
+row also says which folder its paper is in. The last one put on it is at the top; the column titles sort it, and the
+search looks through titles, authors, folders and abstracts. Put a paper on it with the bookmark in its row in the
+library's list, or with **Add to reading list** in its preview, in the reader or in a cited paper's side panel; the
+bookmark in its row takes it off again (**Undo** in the message puts it back).
+
 **Library** (top left) shows the saved papers with their Figure 1. The top bar holds the count
-and the controls: **List / Map**, **Organize** (Map only, with the folders placed by hand, when there is something to organize), **Reading list**, **New folder**,
+and the controls: **List / Map**, **Organize** (Map only, with the folders placed by hand, when there is something to organize), **New folder**,
 **Add paper**; the menu (**☰**) has **Edit** (Map only), **Appearance** (a panel at the side with
 Cards or Tiles, the conference tags and the year on the cards, the title's size and lines, the card size and the space
 between cards, the teasers' shape (1:1 to 3:1) and whether they show whole or fill their area, **Remove white background** (the white of the paper is taken out of the
 teasers, so they stand on their folder's colour; in dark mode their black text and lines are shown light, photos stay as
 they are; made once per teaser and kept on this computer, not in the library folder), rounded corners and
 shadows, the lines and margin of Tiles, and the padding inside folders, the space around them, a shadow under them and the
-size of their names; every change shows at once and is kept in the library folder), **Visible groups** (an eye per folder and sub-folder shows or hides it; Alt+click shows
+size of their names; every change shows at once and is kept in the library folder), **Visible groups** (an eye per top-level folder shows or hides it with all that is in it; Alt+click shows
 only that one; the Map packs the folders still shown anew, without gaps, and keeps its places for when all are
 shown again). Adding a paper that is in the library already adds nothing: the library says so, opens its
 preview and shows where it is.
@@ -220,6 +228,11 @@ preview and shows where it is.
   other card pans the map. **Organize** trims every folder to what is in it (its height first, then its width) and closes the gaps between folders; the rest of the map stays as it is, and ⌘Z undoes it. **Tiles** (in Appearance) shows each folder's papers as one grid of cells instead of cards: the cells
   fill the folder, parted by thin lines, each one the teaser image (shown whole, as large as it fits) above a centred
   caption: the year as two digits (unless the conference tag is shown), then the title, on one line (a long one ends in "…"), smaller in very wide cells. The folders keep the same places either way.
+- **Explore**: papers you don't have, in two columns. Left, those cited by most of your papers; right, those that cite
+  most of your papers (**Look up** finds them online, in the background, one of your papers at a time). Click
+  "Cited by 12 of yours" to see which ones. **Add** puts a paper in the library, **Read** opens it without saving it.
+- **Overview**: the library on one page: its folders, years, topics, authors and conferences. A click on one of them
+  shows the papers around it in Explore.
 
 The library folder is meant to be read by people too: folders are real folders, and every PDF is named after the
 paper's title (renamed once the title is read from the PDF):

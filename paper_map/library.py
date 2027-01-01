@@ -2032,7 +2032,7 @@ def graph(papers: list[dict] | None = None, current: bool = False) -> dict:
 
 
 def lab() -> dict:
-    """For the test views (static/lab*.js): the citations between the saved papers and the papers they
+    """For Explore and Overview (static/lab*.js): the citations between the saved papers and the papers they
     cite most that are not saved (graph()), and every saved paper's abstract (as far as it was read)."""
     g = graph()
     base = root() / DATA / "papers"
@@ -2045,7 +2045,7 @@ def lab() -> dict:
 
 
 # ---------------------------------------------------------------------------- new papers around the library
-# (test view Explore): papers that are not saved, but that the saved ones cite (from their reference lists), or
+# (Explore): papers that are not saved, but that the saved ones cite (from their reference lists), or
 # that cite the saved ones (looked up online, Semantic Scholar or OpenAlex, one saved paper at a time; kept for days)
 
 _look = {"thread": None, "done": 0, "todo": 0, "error": None, "stop": False}

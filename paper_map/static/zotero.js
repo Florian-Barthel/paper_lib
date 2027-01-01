@@ -97,7 +97,7 @@ function watchZotero() {
     if (s && !s.running) {
       ZOT.watching = false;
       LIB.data = null;                                  // read anew: the library has more papers now
-      if (LIB.page === "library") renderLibrary();
+      if (libListed()) renderLibrary();
       else if (LIB.page === "settings") paintNoPdfButton();
       if (LIB.page !== "settings") toast(s.error ? `The Zotero import stopped: ${s.error}` : `Zotero import finished: ${zoCount(s.new + s.online, "new paper")}.`, 5000);
       return;

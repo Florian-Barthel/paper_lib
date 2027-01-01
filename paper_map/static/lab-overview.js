@@ -1,4 +1,4 @@
-// Test view "Overview": the library on one page. Its research areas (the folders, as large as they are, with
+// "Overview": the library on one page. Its research areas (the folders, as large as they are, with
 // the words most their own), how it grew year by year, the topics found across folders, the papers your
 // papers build on most, the ones they cite most that you do not have, the authors and conferences you read
 // most, and what was added last. Everything leads on: a click opens Explore (the new papers around it), or the paper.

@@ -1,4 +1,4 @@
-// Light or dark (the moon / sun button in the top bar). The stylesheets name their colours by what they are for
+// Light or dark (in the menu). The stylesheets name their colours by what they are for
 // (--panel, --page, --ink, ...) and give those names other values in the dark. What the scripts colour (folders,
 // notes) gets both sets of colours here, and the stylesheet picks one; pages of a paper and the parts of them shown
 // in notes come from the server in dark, with their images as they are. Runs in the head: no flash of white.
@@ -11,8 +11,8 @@ const THEME = (() => {
     root.dataset.theme = on ? "dark" : "light";
     const b = document.getElementById("btn-theme");
     if (!b) return;
-    b.title = on ? "Light mode" : "Dark mode: also the papers, white on black";
-    b.setAttribute("aria-label", on ? "Light mode" : "Dark mode");
+    b.title = on ? "" : "Also the papers: white on black";
+    b.querySelector("span").textContent = on ? "Light mode" : "Dark mode";
   };
   show(saved());
 

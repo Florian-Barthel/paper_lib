@@ -246,7 +246,7 @@ async function addCitingPaper(btn) {
     btn.onclick = () => saved && openCitingPaper({ library: saved.key, title: saved.title }, btn.closest(".cb-row"));
     if (d.new === false) toast("Already in the library.", 2500);
     else showAdded(d.key, { title: p?.title });
-    if (LIB.page === "library") renderLibrary();
+    if (libListed()) renderLibrary();
   } catch (e) {
     btn.disabled = false;
     btn.textContent = "+ Add";

@@ -1291,13 +1291,13 @@ def get_library_graph():
 
 @app.get("/api/library-lab")
 def get_library_lab():
-    """What the test views need besides the listing: abstracts, citations, often-cited papers not saved."""
+    """What Explore and Overview need besides the listing: abstracts, citations, often-cited papers not saved."""
     return library.lab()
 
 
 @app.get("/api/discover")
 def get_discover(since: float | None = None):
-    """Papers that are not saved but cite the saved ones or are cited by them (test view Explore)."""
+    """Papers that are not saved but cite the saved ones or are cited by them (Explore)."""
     return JSONResponse(library.discover(since))
 
 

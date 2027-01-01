@@ -22,7 +22,7 @@ async function moveFolderTo(id, to, merge, was = null) {
   const path = FL.path, hidden = [...LIB.hidden];
   const there = path ? now(path) : path;
   FL.path = there;
-  LIB.hidden = new Set(hidden.filter((x) => !(merge && x === id)).map(now));
+  LIB.hidden = onlyTops(hidden.filter((x) => !(merge && x === id)).map(now));
   saveHidden();
   fmapRemember(merge ? `merging “${name}”` : `moving “${name}”`, layout, async () => {
     await folderCall(`/api/folder-move/${d.undo}/undo`, "POST");
@@ -36,14 +36,16 @@ async function moveFolderTo(id, to, merge, was = null) {
   toastUndo(merge ? `“${name}” is merged into ${to ? `“${folderLabel(to)}”` : "the library"}.` : `“${name}” is now ${to ? `in “${folderLabel(to)}”` : "at the top of the library"}.`, mine);
   return true;
 }
-// a message with a button that undoes the change it tells of, while that is the last one made
-function toastUndo(msg, change) {
+// a message with a button
+function toastAct(msg, label, act) {
   toast(msg, 6000);
   const b = document.createElement("button");
-  Object.assign(b, { className: "toast-act", textContent: "Undo", type: "button" });
-  b.onclick = () => { toast(""); if (FMAP.undo[FMAP.undo.length - 1] === change) fmapUndo(); };
+  Object.assign(b, { className: "toast-act", textContent: label, type: "button" });
+  b.onclick = () => { toast(""); act(); };
   $("#toast").append(" ", b);
 }
+// one that undoes the change it tells of, while that is the last one made
+const toastUndo = (msg, change) => toastAct(msg, "Undo", () => { if (FMAP.undo[FMAP.undo.length - 1] === change) fmapUndo(); });
 
 // On the Map a folder was dropped onto another one: a sub-folder of it, merged with it, or only placed there (as it
 // is now; also with Esc or a click beside the dialog). was: the places from before the drag, so that one ⌘Z takes

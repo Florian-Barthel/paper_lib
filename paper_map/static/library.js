@@ -113,14 +113,13 @@ function applyLibView() {
   const box = $("#lib-body");
   box.classList.toggle("map", isCanvasView());
   box.classList.toggle("filelist", LIB.view === "list");
-  box.classList.toggle("labv", isLabView());             // a test view (lab.js)
+  box.classList.toggle("labv", isLabView());             // Explore or Overview (lab.js)
   // the list view has no Appearance (the column always shows the conference) and no hidden groups
   $("#lib-groups").hidden = LIB.view === "list" || isLabView();
   $("#lib-new-folder").hidden = isLabView();
   box.closest(".lib-wrap")?.classList.add("wide");          // both views use the whole window
   ["l", "s"].forEach((z) => box.classList.toggle("size-" + z, LIB.size === z));
   $("#lib-view").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === LIB.view));
-  if (typeof paintReadingFilter === "function") paintReadingFilter();
   paintAppearButton();
   if (appearShown() && APPEAR.of !== LIB.view) closePanel();     // (the settings of the view left)
   paintEdit();
@@ -129,8 +128,11 @@ function applyLibView() {
 }
 
 // ---------------------------------------------------------------------------- pages
+// the pages that list the library's papers (drawn again when it has changed)
+const libListed = () => LIB.page === "library" || LIB.page === "reading-list";
+
 // show a page (called for the address: use goPage to go somewhere)
-function showPage(name) {           // "start", "history", "library", "notes", "ideas", "settings", "nopdf" or null (back to the paper; none open: start)
+function showPage(name) {           // "start", "history", "library", "notes", "ideas", "reading-list", "settings", "nopdf" or null (back to the paper; none open: start)
   if (!name && !state.paper && !state.jobId) name = "start";
   if (LIB.page === "ideas" && name !== "ideas") ideaSave();      // (what was written in an idea, saved now)
   LIB.page = name;
@@ -144,6 +146,8 @@ function showPage(name) {           // "start", "history", "library", "notes", "
   $("#allnotes-page").hidden = name !== "notes";
   $("#nopdf-page").hidden = name !== "nopdf";
   $("#ideas-page").hidden = name !== "ideas";
+  $("#readlist-page").hidden = name !== "reading-list";
+  $("#btn-readlist").classList.toggle("on", name === "reading-list");
   $("#btn-allnotes").classList.toggle("on", name === "notes");
   $("#btn-ideas").classList.toggle("on", name === "ideas");
   $("#btn-library").classList.toggle("on", name === "library");
@@ -157,6 +161,7 @@ function showPage(name) {           // "start", "history", "library", "notes", "
   if (name === "notes") renderAllNotes();
   if (name === "nopdf") renderNoPdf();
   if (name === "ideas") renderIdeas();
+  if (name === "reading-list") renderReadList();
 }
 
 // ---------------------------------------------------------------------------- library
@@ -231,7 +236,7 @@ async function renderLibrary({ refresh = false } = {}) {
   const later = () => {
     LIB.renderLater = true;
     clearTimeout(LIB.laterTimer);
-    if (!LIB.dragging) LIB.laterTimer = setTimeout(() => { if (LIB.page === "library") renderLibrary(); }, 1500);
+    if (!LIB.dragging) LIB.laterTimer = setTimeout(() => { if (libListed()) renderLibrary(); }, 1500);
   };
   if (busy()) { later(); return; }
   LIB.renderLater = false;
@@ -241,7 +246,7 @@ async function renderLibrary({ refresh = false } = {}) {
     data = await r.json();
   } catch {
     if (busy()) { later(); return; }
-    box.innerHTML = `<p class="lib-empty">Could not read the library.</p>`;
+    (LIB.page === "reading-list" ? $("#rl-rows") : box).innerHTML = `<p class="lib-empty">Could not read the library.</p>`;
     return;
   }
   if (busy()) { later(); return; }
@@ -259,13 +264,14 @@ async function renderLibrary({ refresh = false } = {}) {
   // venue and authors of papers saved before they were kept are being found: show them when ready
   clearTimeout(LIB.pendingTimer);
   if (LIB.data.pending && (LIB.pendingTries = (LIB.pendingTries || 0) + 1) < 20) {
-    LIB.pendingTimer = setTimeout(() => { if (LIB.page === "library") renderLibrary(); }, 4000);
+    LIB.pendingTimer = setTimeout(() => { if (libListed()) renderLibrary(); }, 4000);
   } else if (!LIB.data.pending) LIB.pendingTries = 0;
   if (!same) paintLibrary();
 }
 
-// the library as it was last read, in the view chosen
+// the library as it was last read, in the view chosen (or the reading list, if that is the page shown)
 function paintLibrary() {
+  if (LIB.page === "reading-list") { paintReadList(); return; }
   const box = $("#lib-body");
   const { papers, folders } = LIB.data;
   applyLibView();
@@ -277,7 +283,6 @@ function paintLibrary() {
     box.innerHTML = `<p class="lib-empty">No papers yet. Add one with <b>Add paper</b> (a PDF, an arXiv ID or a link) or drop PDFs here; every paper you open is saved here automatically.</p>`;
     return;
   }
-  paintReadingFilter();
   drawCanvas();
 }
 function drawCanvas() { if (LIB.view === "map") renderFolderMap(); }
@@ -320,8 +325,7 @@ async function addToLibrary(files) {
 async function showKnownPaper(key, again = true) {      // again: it was added again (says so); else just shown
   if (again) toast("That paper is in your library already.", 4000);
   if (LIB.page !== "library") goPage("library");
-  if (typeof isLabView === "function" && isLabView(LIB.view)) $('#lib-view button[data-v="list"]')?.click();   // (test views show no cards)
-  if (LIB.readingOnly && !LIB.data?.papers.find((x) => x.key === key)?.reading) $("#lib-reading")?.click();   // (hidden by the filter)
+  if (typeof isLabView === "function" && isLabView(LIB.view)) $('#lib-view button[data-v="list"]')?.click();   // (Explore and Overview show no cards)
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const there = LIB.data?.papers.find((x) => x.key === key);
   if (LIB.view === "list" && there) flGo(there.folder || "");          // the list: in its folder
@@ -350,8 +354,8 @@ async function showKnownPaper(key, again = true) {      // again: it was added a
 
 // the server reads a new paper's title, Figure 1, venue and authors in the background: refresh a few times
 function libraryChanged() {
-  if (LIB.page === "library") renderLibrary();
-  for (const wait of [3000, 8000, 15000]) setTimeout(() => { if (LIB.page === "library") renderLibrary(); }, wait);
+  if (libListed()) renderLibrary();
+  for (const wait of [3000, 8000, 15000]) setTimeout(() => { if (libListed()) renderLibrary(); }, wait);
 }
 
 // ---- supplementary material: chosen with the button in a paper's preview
@@ -372,7 +376,7 @@ async function attachSupp(key, files) {
     toast(`Could not attach it: ${e.message}`, 5000);
   }
   if (state.paper?.key === key) refreshOpenPaper();
-  if (LIB.page === "library") renderLibrary().then(() => { if (LIB.previewKey === key && !LIB.previewStack) previewLibraryPaper(key); });
+  if (libListed()) renderLibrary().then(() => { if (LIB.previewKey === key && !LIB.previewStack) previewLibraryPaper(key); });
 }
 
 async function removeSupp(key) {
@@ -602,7 +606,7 @@ async function previewLibraryPaper(key) {
   bindFolderPicker($("#panel-body .p-folder"), key, (path, to) => {
     p.path = path; p.folder = to;
     if ($("#lib-path")) $("#lib-path").textContent = path || "";
-    if (LIB.page === "library") renderLibrary();
+    if (libListed()) renderLibrary();
   });
   if ($("#lib-open")) $("#lib-open").onclick = () => openLibraryPaper(key);
   if ($("#lib-attach")) $("#lib-attach").onclick = () => attachPdf(key);
@@ -638,8 +642,7 @@ async function previewLibraryPaper(key) {
       paintReading(b, on);
       const card = document.querySelector(`#lib-body .fl-paper[data-key="${CSS.escape(key)}"] .fl-bm`);
       if (card) card.classList.toggle("on", on);
-      paintReadingFilter();
-      if (!on && LIB.readingOnly) renderLibrary();
+      if (LIB.page === "reading-list") paintReadList();
     } catch (err) { toast(err.message, 4000); }
   };
   const panel = $("#panel");
@@ -659,16 +662,16 @@ async function previewLibraryPaper(key) {
 // the paper shown in the panel is outlined (also after the list is drawn again)
 function markPreviewed() {
   const open = $("#panel").classList.contains("open") || LIB.previewKey;
-  document.querySelectorAll("#lib-body .previewed").forEach((x) => x.classList.remove("previewed"));
+  document.querySelectorAll(":is(#lib-body, #rl-rows) .previewed").forEach((x) => x.classList.remove("previewed"));
   if (!open || !LIB.previewKey) return;
-  document.querySelectorAll(`#lib-body [data-key="${CSS.escape(LIB.previewKey)}"]`).forEach((x) => x.classList.add("previewed"));
+  document.querySelectorAll(`:is(#lib-body, #rl-rows) [data-key="${CSS.escape(LIB.previewKey)}"]`).forEach((x) => x.classList.add("previewed"));
 }
 
 async function openLibraryPaper(key) {
   const p = LIB.data?.papers.find((x) => x.key === key);
   if (p?.nopdf) {
     toast("This paper has no PDF yet: add it in its side panel.", 3500);
-    if (LIB.page === "library") previewLibraryPaper(key);
+    if (libListed()) previewLibraryPaper(key);
     return;
   }
   LIB.previewKey = null;
@@ -879,18 +882,11 @@ function setupSettings() {
 }
 
 // ---------------------------------------------------------------------------- visible groups
-// Folders can be hidden (menu: Visible groups, an eye per folder): in the list and grid their boxes
-// are left out, the Map packs the folders still shown anew, without gaps. A hidden folder's sub-folders
-// are hidden with it. Kept in the browser; "" is Unsorted.
-LIB.hidden = (() => { try { return new Set(JSON.parse(localStorage.getItem("paper-map-lib-hidden") || "[]")); } catch { return new Set(); } })();
+// The top-level folders can be hidden (menu: Visible groups, an eye per folder), each with all that is in it;
+// the Map packs the folders still shown anew, without gaps. Kept in the browser; "" is Unsorted.
+const onlyTops = (ids) => new Set(ids.filter((id) => !id.includes("/")));      // (sub-folders could be hidden too once: shown again)
+LIB.hidden = (() => { try { return onlyTops(JSON.parse(localStorage.getItem("paper-map-lib-hidden") || "[]")); } catch { return new Set(); } })();
 function saveHidden() { try { localStorage.setItem("paper-map-lib-hidden", JSON.stringify([...LIB.hidden])); } catch { /* private */ } }
-
-// whether a folder is hidden: it, or a folder it is in
-function groupHidden(id) {
-  if (LIB.hidden.has(id)) return true;
-  for (let i = id.lastIndexOf("/"); i > 0; i = id.lastIndexOf("/", i - 1)) if (LIB.hidden.has(id.slice(0, i))) return true;
-  return false;
-}
 
 const EYE_SVG = {
   on: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`,
@@ -909,15 +905,14 @@ function groupTree() {
   out.push({ id: "", name: "Unsorted", depth: 0, n: count("") });
   return out;
 }
+const topGroups = () => groupTree().filter((g) => !g.depth);
 
 function paintGroupsButton() {
   const b = $("#lib-groups");
   if (!b) return;
-  const tree = groupTree(), tops = tree.filter((g) => !g.depth);
-  const hiddenN = tree.filter((g) => LIB.hidden.has(g.id)).length;        // the ones hidden themselves
-  const shownTops = tops.filter((g) => !LIB.hidden.has(g.id)).length;
+  const tops = topGroups(), hiddenN = tops.filter((g) => LIB.hidden.has(g.id)).length;
   b.classList.toggle("on", hiddenN > 0);
-  b.innerHTML = `${EYE_SVG.on}<span>Visible groups</span>${hiddenN ? `<span class="lib-groups-n">${shownTops}/${tops.length}</span>` : ""}`;
+  b.innerHTML = `${EYE_SVG.on}<span>Visible groups</span>${hiddenN ? `<span class="lib-groups-n">${tops.length - hiddenN}/${tops.length}</span>` : ""}`;
   b.title = hiddenN ? `${hiddenN} folder${hiddenN === 1 ? " is" : "s are"} hidden: choose which folders are shown` : "Choose which folders are shown";
   paintMenuButton();
 }
@@ -955,25 +950,16 @@ function toggleGroupsMenu() {
   pop.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-act]");
     if (!b) return;
-    const all = groupTree();
     if (b.dataset.act === "all") LIB.hidden.clear();
-    else all.filter((g) => !g.depth).forEach((g) => LIB.hidden.add(g.id));
+    else topGroups().forEach((g) => LIB.hidden.add(g.id));
     applyHiddenGroups();
   });
-  // Alt+click on a folder's eye: only that folder (and the folders it is in) shown
+  // Alt+click on a folder's eye: only that folder shown
   pop.addEventListener("click", (e) => {
     const inp = e.target.closest("label")?.querySelector("input");
     if (!e.altKey || !inp) return;
     e.preventDefault();
-    const id = inp.dataset.id, tree = groupTree();
-    LIB.hidden = new Set(tree.filter((g) => !g.depth && g.id !== id.split("/")[0] && !(g.id === "" && id === "")).map((g) => g.id));
-    if (id.includes("/")) {          // a sub-folder: its siblings (and theirs, up the tree) hidden too
-      const parts = id.split("/");
-      for (let i = 1; i < parts.length; i++) {
-        const parent = parts.slice(0, i).join("/"), keep = parts.slice(0, i + 1).join("/");
-        tree.filter((g) => g.id.startsWith(parent + "/") && g.id.split("/").length === i + 1 && g.id !== keep).forEach((g) => LIB.hidden.add(g.id));
-      }
-    }
+    LIB.hidden = new Set(topGroups().map((g) => g.id).filter((id) => id !== inp.dataset.id));
     applyHiddenGroups();
   }, true);
 }
@@ -981,17 +967,15 @@ function toggleGroupsMenu() {
 function paintGroupsMenu() {
   const pop = $("#lib-groups-pop");
   if (!pop) return;
-  const tree = groupTree();
   const colors = groupColors((LIB.data?.folders || []).map((f) => f.id));
-  const top = (id) => id.split("/")[0];
   const keep = pop.querySelector(".gv-list")?.scrollTop || 0;
   pop.innerHTML = `
     <div class="gv-head"><b>Visible groups</b><span class="gv-acts"><button data-act="all" type="button">Show all</button><button data-act="none" type="button">Hide all</button></span></div>
-    <div class="gv-list">${tree.map((g) => {
-      const on = !LIB.hidden.has(g.id), byParent = on && groupHidden(g.id), c = colors[top(g.id)];
-      return `<label class="gv-row${on ? "" : " off"}${byParent ? " dim" : ""}" style="padding-left:${8 + g.depth * 18}px" title="${byParent ? "Hidden with the folder it is in" : "Show or hide this folder (Alt+click: only this one)"}">
+    <div class="gv-list">${topGroups().map((g) => {
+      const on = !LIB.hidden.has(g.id), c = colors[g.id];
+      return `<label class="gv-row${on ? "" : " off"}" title="Show or hide this folder and all that is in it (Alt+click: only this one)">
         <input type="checkbox" data-id="${esc(g.id)}"${on ? " checked" : ""}>
-        <span class="gv-eye">${on && !byParent ? EYE_SVG.on : EYE_SVG.off}</span>
+        <span class="gv-eye">${on ? EYE_SVG.on : EYE_SVG.off}</span>
         <span class="gv-dot" style="background:${c ? c[1] : "#c9ced6"}"></span>
         <span class="gv-name">${esc(g.name)}</span><span class="gv-n">${g.n}</span>
       </label>`;

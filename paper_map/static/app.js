@@ -744,7 +744,7 @@ setupStart();
 setupNav();
 setupIdeas();
 loadNotePrefs();
-// the address says what is shown: nothing or #start (the start page: when the app is launched), #history (the papers visited last), #library, #notes (all notes), #ideas, #nopdf (papers without a PDF), #settings, or
+// the address says what is shown: nothing or #start (the start page: when the app is launched), #history (the papers visited last), #library, #notes (all notes), #ideas, #reading-list, #nopdf (papers without a PDF), #settings, or
 // #job=<id> (a paper)
 function loadFromHash() {
   NAV.leave();

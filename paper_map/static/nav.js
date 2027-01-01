@@ -1,10 +1,10 @@
 // Back, at the left of the top bar on every page, goes through all that was shown before: the pages (Library, Notes,
-// Ideas, History, Settings, …) and the papers, each paper in the view and at the place it was left. It is the
+// Ideas, Reading list, History, Settings, …) and the papers, each paper in the view and at the place it was left. It is the
 // browser's own way back (its button and Alt+← do the same); what each step was is kept with it, for the button's
 // words. Also here: the menu at the right end of the bar. Uses the globals of app.js and library.js.
 "use strict";
 
-const PAGES = { start: "Start", history: "History", library: "Library", notes: "Notes", ideas: "Ideas", settings: "Settings", nopdf: "Papers without a PDF" };
+const PAGES = { start: "Start", history: "History", library: "Library", notes: "Notes", ideas: "Ideas", "reading-list": "Reading list", settings: "Settings", nopdf: "Papers without a PDF" };
 
 const NAV = (() => {
   // the steps: [{hash, title, scroll, mode}], and which one is shown (its number is in the browser's history too)
@@ -68,14 +68,13 @@ function openMenu() {
   m.style.right = Math.max(8, innerWidth - r.right) + "px";
   $("#btn-menu").setAttribute("aria-expanded", "true");
 }
-// the menu's button is blue on the pages it leads to, and has a dot while something chosen in it changes the Map:
-// edit mode is on, or folders are hidden
+// the menu's button is blue on the pages it leads to, and has a dot while folders are hidden on the Map
 function paintMenuButton() {
   const b = $("#btn-menu"), canvas = LIB.page === "library" && isCanvasView();
-  const edit = canvas && LIB.view === "map" && LIB.edit, hidden = canvas && $("#lib-groups").classList.contains("on");
+  const hidden = canvas && $("#lib-groups").classList.contains("on");
   b.classList.toggle("on", ["settings", "nopdf", "history"].includes(LIB.page));
-  b.classList.toggle("dot", edit || hidden);
-  b.title = ["Menu: history, settings and more", edit && "edit mode is on", hidden && "some folders are hidden"].filter(Boolean).join(" · ");
+  b.classList.toggle("dot", hidden);
+  b.title = ["Menu: history, settings and more", hidden && "some folders are hidden"].filter(Boolean).join(" · ");
 }
 
 function setupNav() {

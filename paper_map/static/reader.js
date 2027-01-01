@@ -296,6 +296,7 @@ function buildReader() {
   root.scrollLeft = multi && rowW * READER.zoom > avail ? (left - READER.PAD / 2) * READER.zoom      // from the first page on
     : Math.max(0, (left + rowW / 2) * READER.zoom - avail / 2);                                      // in the middle
   showReaderZoom();
+  findRedraw();
 }
 
 // ---- selectable text: every text line of the PDF as transparent text exactly over the page image
@@ -349,26 +350,38 @@ function jumpTo(p, y) {
   toast("Alt + ← to go back", 2500);
 }
 
-async function fillText(layer) {
-  const n = +layer.dataset.p, job = state.jobId, sv = suppVersion(n), key = `${job}:${n}:${sv}`;
+// the text lines of a page: [x0, y0, x1, y1, font size, text]
+function pageText(n) {
+  const job = state.jobId, sv = suppVersion(n), key = `${job}:${n}:${sv}`;
   if (!textCache.has(key)) {
     textCache.set(key, fetch(`/api/jobs/${job}/page/${n}/text${sv ? "?s=" + sv : ""}`).then((r) => (r.ok ? r.json() : [])).catch(() => []));
   }
-  const lines = await textCache.get(key);
-  if (!layer.isConnected || state.jobId !== job) return;
-  const pb = READER.pageBoxes[n], s = pb.scale;
+  return textCache.get(key);
+}
+// how wide a text is in the font of the text layer, at 100px
+function textWidth(text) {
   measureCtx ||= document.createElement("canvas").getContext("2d");
   measureCtx.font = `100px ${TEXT_FONT}`;
+  return measureCtx.measureText(text).width;
+}
+// review copies (CVPR, ICCV, ...) number their lines in the margins: not part of the text
+const isLineNumber = ([x0, , x1, , , text], pw) => /^\s*\d{1,4}\s*$/.test(text) && (x1 < 0.12 * pw || x0 > 0.88 * pw);
+
+async function fillText(layer) {
+  const n = +layer.dataset.p, job = state.jobId;
+  const lines = await pageText(n);
+  if (!layer.isConnected || state.jobId !== job) return;
+  const pb = READER.pageBoxes[n], s = pb.scale;
   const frag = document.createDocumentFragment();
   const pw = state.paper.pages[n][0];
-  for (const [x0, y0, x1, y1, size, text] of lines) {
-    // review copies (CVPR, ICCV, ...) number their lines in the margins: leave those out of copied text
-    if (/^\s*\d{1,4}\s*$/.test(text) && (x1 < 0.12 * pw || x0 > 0.88 * pw)) continue;
+  for (const line of lines) {
+    if (isLineNumber(line, pw)) continue;               // (not in copied text)
+    const [x0, y0, x1, y1, size, text] = line;
     const el = document.createElement("div");
     const h = (y1 - y0) * s, fs = Math.max(1, size * s);
     el.textContent = text;
     el.style.cssText = `left:${x0 * s}px;top:${y0 * s}px;height:${h}px;line-height:${h}px;font-size:${fs}px`;
-    const w = measureCtx.measureText(text).width * fs / 100;
+    const w = textWidth(text) * fs / 100;
     if (w > 0) el.style.transform = `scaleX(${((x1 - x0) * s) / w})`;
     frag.appendChild(el);
     frag.appendChild(document.createElement("br"));     // a line break between lines in copied text
@@ -1518,6 +1531,7 @@ function setupSideBar() {
 }
 
 function setupReader() {
+  setupFind();
   setupFullscreen();
   setupSideBar();
   const root = $("#reader");

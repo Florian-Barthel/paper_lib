@@ -1,6 +1,5 @@
-// Test views of the library (the buttons after "Test" in the top bar): Explore (new papers around the library)
-// and Overview.
-// They are tried out here, apart from the List and the Map: each view is its own file (lab-*.js, lab.css), and
+// Explore (the papers around the library that are not in it) and Overview, two views of the library beside the List and
+// the Map. Each view is its own file (lab-*.js, lab.css), and
 // this one has what they share: the data (the listing, plus /api/library-lab: abstracts, who cites whom, the
 // papers cited most that are not saved) and a small topic model of the library, worked out in the page:
 //   - every paper's words (title twice, abstract once; single words and pairs of words), weighed by TF-IDF;
@@ -21,7 +20,7 @@ const LAB = {
 };
 const LAB_RENDER = {};    // view -> function (box, model), set by lab-*.js
 
-// called by paintLibrary for a test view
+// called by paintLibrary for these views
 async function labRender(force = false) {
   const box = $("#lib-body");
   const view = LIB.view;
@@ -362,52 +361,10 @@ const LAB_TOPIC_COLORS = ["#4c6ef5", "#e8590c", "#2f9e44", "#ae3ec9", "#1098ad",
 
 // ---------------------------------------------------------------------------- shared pieces
 
-// a search over the papers: every word of the query must be found (at the start of a word) in the title,
-// authors, conference, folder, topic or abstract; a score for the order (title counts most)
-function labSearch(m, q) {
-  const words = String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return null;
-  const res = new Map();
-  for (const p of m.papers) {
-    const fields = [[p.title, 6], [(p.authors || []).join(" "), 4], [`${p.venue || ""} ${p.year || ""}`, 3], [p.folder, 2], [p.topic?.name, 2], [p.abstract, 1]];
-    let total = 0, all = true;
-    for (const w of words) {
-      const re = new RegExp("(^|[^a-z0-9])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-      let best = 0;
-      for (const [text, wt] of fields) if (text && wt > best && re.test(text)) best = wt;
-      if (!best) { all = false; break; }
-      total += best;
-    }
-    if (all) res.set(p.key, total);
-  }
-  return res;
-}
-
-// a word of the query marked in a text (escaped)
-function labMark(text, q) {
-  const s = esc(text || "");
-  const words = String(q || "").split(/\s+/).filter((w) => w.length > 1).map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  if (!words.length) return s;
-  return s.replace(new RegExp(`(^|[^a-z0-9])(${words.join("|")})`, "gi"), "$1<mark>$2</mark>");
-}
-
-// an excerpt of the abstract around the first word of the query found in it
-function labSnippet(p, q, n = 220) {
-  const a = p.abstract || "";
-  if (!a) return "";
-  const words = String(q || "").toLowerCase().split(/\s+/).filter((w) => w.length > 2);
-  let at = -1;
-  for (const w of words) { const i = a.toLowerCase().indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
-  if (at < 0) return a.length > n ? a.slice(0, n).replace(/\s+\S*$/, "") + " …" : a;
-  const s = Math.max(0, at - 70);
-  const out = a.slice(s, s + n).replace(/\s+\S*$/, "");
-  return (s ? "… " : "") + out + (s + n < a.length ? " …" : "");
-}
-
 const labVenue = (p) => [p.venue, p.year].filter(Boolean).join(" ");
 const labFolderName = (f) => (f ? f.split("/").join(" / ") : "Unsorted");
 
-// a paper chosen in a test view: its preview (as in the library), opened with a double click
+// a paper chosen in one of these views: its preview (as in the library), opened with a double click
 function labPreview(p) { if (p) previewLibraryPaper(p.key); }
 
 // a teaser image (the same address as the Map's cards)
